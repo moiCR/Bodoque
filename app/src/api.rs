@@ -1,10 +1,10 @@
 use std::fmt;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui::{App, Global};
 use hmac::{Hmac, Mac};
-use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Client, Method, Request, RequestBuilder, StatusCode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -147,6 +147,7 @@ impl ApiResponse {
 pub struct ApiClient {
     client: Client,
     base_url: Arc<str>,
+    auth_token: Arc<RwLock<Option<String>>>,
 }
 
 impl Global for ApiClient {}
@@ -168,7 +169,49 @@ impl ApiClient {
             .build()
             .expect("failed to build reqwest client");
         let base_url: Arc<str> = Arc::from(base_url.into().trim_end_matches('/'));
-        Self { client, base_url }
+        Self {
+            client,
+            base_url,
+            auth_token: Arc::new(RwLock::new(None)),
+        }
+    }
+
+    pub fn set_token(&self, token: impl Into<String>) {
+        if let Ok(mut guard) = self.auth_token.write() {
+            *guard = Some(token.into());
+        }
+    }
+
+    pub fn clear_token(&self) {
+        if let Ok(mut guard) = self.auth_token.write() {
+            *guard = None;
+        }
+    }
+
+    pub fn has_token(&self) -> bool {
+        self.auth_token
+            .read()
+            .map(|guard| guard.is_some())
+            .unwrap_or(false)
+    }
+
+    pub fn token(&self) -> Option<String> {
+        self.auth_token
+            .read()
+            .ok()
+            .and_then(|guard| guard.clone())
+    }
+
+    fn attach_bearer_token(&self, req: &mut Request) -> Result<(), ApiError> {
+        if req.headers().contains_key(AUTHORIZATION) {
+            return Ok(());
+        }
+        if let Some(token) = self.token() {
+            let value = HeaderValue::from_str(&format!("Bearer {token}"))
+                .map_err(|_| ApiError::InvalidHeader)?;
+            req.headers_mut().insert(AUTHORIZATION, value);
+        }
+        Ok(())
     }
 
     pub fn build_url(&self, path: &str) -> String {
@@ -190,6 +233,7 @@ impl ApiClient {
     /// Signs and executes the request on the background Tokio runtime so it can
     /// be `.await`ed directly from GPUI's `cx.spawn(...)` tasks.
     pub async fn send(&self, mut req: Request) -> Result<ApiResponse, ApiError> {
+        self.attach_bearer_token(&mut req)?;
         sign_request(&mut req)?;
         let client = self.client.clone();
         let handle = tokio_runtime().handle().clone();
@@ -386,6 +430,32 @@ mod tests {
             .to_str()
             .unwrap();
         assert_eq!(sig.len(), 64);
+    }
+
+    #[test]
+    fn token_lifecycle_attaches_and_clears_bearer_header() {
+        let api = ApiClient::with_base_url("http://localhost:3000");
+        assert!(!api.has_token());
+        assert!(api.token().is_none());
+
+        api.set_token("jwt-token-123");
+        assert!(api.has_token());
+        assert_eq!(api.token().as_deref(), Some("jwt-token-123"));
+
+        let mut req = api.request(Method::GET, "/auth/me").build().unwrap();
+        api.attach_bearer_token(&mut req).unwrap();
+        assert_eq!(
+            req.headers().get(AUTHORIZATION).unwrap().to_str().unwrap(),
+            "Bearer jwt-token-123"
+        );
+
+        api.clear_token();
+        assert!(!api.has_token());
+        assert!(api.token().is_none());
+
+        let mut req2 = api.request(Method::GET, "/auth/me").build().unwrap();
+        api.attach_bearer_token(&mut req2).unwrap();
+        assert!(!req2.headers().contains_key(AUTHORIZATION));
     }
 
     #[allow(dead_code)]

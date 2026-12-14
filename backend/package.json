@@ -6,6 +6,7 @@
     "db:init": "op run --env-file=.env -- prisma db init",
     "db:update": "op run --env-file=.env -- prisma db update",
     "db:verify": "op run --env-file=.env -- prisma db verify",
+    "seed:admin": "op run --env-file=.env -- bun run src/scripts/seed-admin.ts",
     "postinstall": "prisma skills sync || exit 0"
   },
   "dependencies": {

@@ -53,6 +53,8 @@ model Customer {
   phone           String?
   email           String?
   address         String?
+  latitude        Float?
+  longitude       Float?
   defaultShipping Decimal(precision: 12, scale: 2) @default(1500) @map("default_shipping")
   notes           String?
   isActive        Boolean   @default(true) @map("is_active")
@@ -61,6 +63,7 @@ model Customer {
   invoices        Invoice[]
 
   @@index([name])
+  @@check(expression: sql`(latitude IS NULL AND longitude IS NULL) OR (latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180)`, name: "customer_coords_valid")
   @@map("customers")
 }
 

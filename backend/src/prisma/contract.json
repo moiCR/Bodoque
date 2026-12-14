@@ -280,6 +280,20 @@
                   "kind": "scalar"
                 }
               },
+              "latitude": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/float8@1",
+                  "kind": "scalar"
+                }
+              },
+              "longitude": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/float8@1",
+                  "kind": "scalar"
+                }
+              },
               "name": {
                 "nullable": false,
                 "type": {
@@ -348,6 +362,12 @@
                 },
                 "isActive": {
                   "column": "is_active"
+                },
+                "latitude": {
+                  "column": "latitude"
+                },
+                "longitude": {
+                  "column": "longitude"
                 },
                 "name": {
                   "column": "name"
@@ -1373,6 +1393,13 @@
               ]
             },
             "customers": {
+              "checks": [
+                {
+                  "expression": "(latitude IS NULL AND longitude IS NULL) OR (latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180)",
+                  "name": "customer_coords_valid_f8ed1647",
+                  "prefix": "customer_coords_valid"
+                }
+              ],
               "columns": {
                 "address": {
                   "codecId": "pg/text@1",
@@ -1422,6 +1449,16 @@
                     "value": true
                   },
                   "nullable": false
+                },
+                "latitude": {
+                  "codecId": "pg/float8@1",
+                  "dataType": "pg/float8",
+                  "nullable": true
+                },
+                "longitude": {
+                  "codecId": "pg/float8@1",
+                  "dataType": "pg/float8",
+                  "nullable": true
                 },
                 "name": {
                   "codecId": "pg/text@1",
@@ -2312,7 +2349,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "50d5395ab94c33fafee22b3ca2db0d9ea0579bcda9d33b6c962335dc81b21434"
+    "storageHash": "4f07e57d27c7eb01ae48d041bac3059a6edaeaf90e57c0b90806f522c04389cd"
   },
   "execution": {
     "executionHash": "a6624485d93c5f9c87a59f5e644c28f20dc5fd3470e9c02bf88eb3c7d0579a6c",

@@ -4,3 +4,9 @@ mod __gpui_pages_index;
 pub use self::__gpui_pages_index::HomePage;
 #[path = "pages/layout.rs"]
 pub mod r#layout;
+#[path = "pages/login"]
+pub mod r#login {
+    #[path = "mod.rs"]
+    mod __gpui_pages_index;
+    pub use self::__gpui_pages_index::LoginPage;
+}

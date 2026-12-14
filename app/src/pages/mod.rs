@@ -1,5 +1,11 @@
-use crate::api::ApiExt;
+use gpui_kit::component::{
+    ActiveTheme as _, StyledExt as _,
+    button::{Button, ButtonVariants as _},
+};
 use gpui_pages::prelude::*;
+
+use crate::api::ApiExt;
+use crate::auth::AuthExt;
 
 pub struct HomePage {
     test: String,
@@ -22,15 +28,48 @@ impl Page for HomePage {
         .detach();
 
         Self {
-            test: "Not in server".into(),
+            test: "Conectando...".into(),
         }
     }
 
     fn options() -> PageOptions {
-        PageOptions::default().title("E-Commerce")
+        PageOptions::default().title("Bodoque")
     }
 
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().child(self.test.clone())
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let user_summary = cx
+            .auth_user()
+            .map(|u| format!("Sesión: {} ({})", u.display_name(), u.role))
+            .unwrap_or_else(|| "Sin sesión".into());
+        let muted_fg = cx.theme().muted_foreground;
+
+        div()
+            .size_full()
+            .p_6()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(div().text_lg().font_semibold().child(user_summary))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(muted_fg)
+                    .child(format!("Backend: {}", self.test)),
+            )
+            .child(
+                div().child(
+                    Button::new("logout-btn")
+                        .secondary()
+                        .label("Cerrar sesión")
+                        .on_click(cx.listener(|_, _, window, cx| {
+                            cx.logout();
+                            if let Some(manager) = router(window, cx) {
+                                manager.update(cx, |m, cx| {
+                                    let _ = m.replace("/login", cx);
+                                });
+                            }
+                        })),
+                ),
+            )
     }
 }
