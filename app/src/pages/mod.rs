@@ -27,7 +27,7 @@ impl Page for HomePage {
     }
 
     fn options() -> PageOptions {
-        PageOptions::default().title("Bodoque")
+        PageOptions::default().title("E-Commerce")
     }
 
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {

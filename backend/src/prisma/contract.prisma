@@ -1,9 +1,170 @@
 // use prisma-8
 
-model User{
-  id        String   @id @onCreate(uuid(7))
-  email     String  @unique
-  name      String?
-  lastname  String?
-  username  String  @unique
+model mixin Timestamps {
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @onCreate(now()) @onUpdate(now()) @map("updated_at")
+}
+
+enum UserRole {
+  @@type("pg/text@1")
+  ADMIN = "admin"
+  STAFF = "staff"
+}
+
+enum InvoiceStatus {
+  @@type("pg/text@1")
+  DRAFT     = "draft"
+  PENDING   = "pending"
+  PARTIAL   = "partial"
+  PAID      = "paid"
+  OVERDUE   = "overdue"
+  CANCELLED = "cancelled"
+}
+
+enum PaymentMethod {
+  @@type("pg/text@1")
+  SINPE    = "sinpe"
+  TRANSFER = "transfer"
+  CASH     = "cash"
+  CARD     = "card"
+  OTHER    = "other"
+}
+
+model User {
+  id           Uuid      @id @onCreate(uuid(7))
+  email        String    @unique
+  username     String    @unique
+  passwordHash String    @map("password_hash")
+  name         String?
+  lastname     String?
+  role         UserRole  @default(STAFF)
+  isActive     Boolean   @default(true) @map("is_active")
+  +Timestamps
+
+  invoices     Invoice[]
+  payments     Payment[]
+
+  @@map("users")
+}
+
+model Customer {
+  id              Uuid      @id @onCreate(uuid(7))
+  name            String
+  phone           String?
+  email           String?
+  address         String?
+  defaultShipping Decimal(precision: 12, scale: 2) @default(1500) @map("default_shipping")
+  notes           String?
+  isActive        Boolean   @default(true) @map("is_active")
+  +Timestamps
+
+  invoices        Invoice[]
+
+  @@index([name])
+  @@map("customers")
+}
+
+model Product {
+  id           Uuid          @id @onCreate(uuid(7))
+  code         String?
+  name         String
+  color        String?
+  size         String?
+  designRef    String?       @map("design_ref")
+  defaultPrice Decimal(precision: 12, scale: 2) @map("default_price")
+  isActive     Boolean       @default(true) @map("is_active")
+  +Timestamps
+
+  invoiceItems InvoiceItem[]
+
+  @@index([code])
+  @@index([name])
+  @@map("products")
+}
+
+model BillingPeriod {
+  id               Uuid      @id @onCreate(uuid(7))
+  name             String    @unique
+  startDate        Date?     @map("start_date")
+  endDate          Date?     @map("end_date")
+  defaultIssueDate Date?     @map("default_issue_date")
+  defaultDueDate   Date?     @map("default_due_date")
+  isClosed         Boolean   @default(false) @map("is_closed")
+  +Timestamps
+
+  invoices         Invoice[]
+
+  @@map("billing_periods")
+}
+
+model Invoice {
+  id            Uuid           @id @onCreate(uuid(7))
+  invoiceNumber Int            @unique @default(autoincrement()) @map("invoice_number")
+  customerId    Uuid           @map("customer_id")
+  customer      Customer       @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  periodId      Uuid?          @map("period_id")
+  period        BillingPeriod? @relation(fields: [periodId], references: [id], onDelete: SetNull)
+  createdById   Uuid?          @map("created_by_id")
+  createdBy     User?          @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  issueDate     Date           @map("issue_date")
+  dueDate       Date           @map("due_date")
+  status        InvoiceStatus  @default(PENDING)
+  subtotal      Decimal(precision: 12, scale: 2) @default(0)
+  shippingCost  Decimal(precision: 12, scale: 2) @default(1500) @map("shipping_cost")
+  discount      Decimal(precision: 12, scale: 2) @default(0)
+  total         Decimal(precision: 12, scale: 2) @default(0)
+  pdfKey        String?        @map("pdf_key")
+  notes         String?
+  +Timestamps
+
+  items         InvoiceItem[]
+  payments      Payment[]
+
+  @@index([customerId])
+  @@index([periodId])
+  @@index([status])
+  @@index([issueDate])
+  @@index([dueDate])
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id           Uuid     @id @onCreate(uuid(7))
+  invoiceId    Uuid     @map("invoice_id")
+  invoice      Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  productId    Uuid?    @map("product_id")
+  product      Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  position     Int      @default(0)
+  quantity     Int      @default(1)
+  description  String
+  productCode  String?  @map("product_code")
+  variantLabel String?  @map("variant_label")
+  note         String?
+  unitPrice    Decimal(precision: 12, scale: 2) @map("unit_price")
+  lineTotal    Decimal(precision: 12, scale: 2) @map("line_total")
+  +Timestamps
+
+  @@index([invoiceId])
+  @@index([productId])
+  @@check(expression: sql`quantity > 0`, name: "invoice_item_qty_positive")
+  @@map("invoice_items")
+}
+
+model Payment {
+  id           Uuid          @id @onCreate(uuid(7))
+  invoiceId    Uuid          @map("invoice_id")
+  invoice      Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  recordedById Uuid?         @map("recorded_by_id")
+  recordedBy   User?         @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+  amount       Decimal(precision: 12, scale: 2)
+  method       PaymentMethod @default(SINPE)
+  reference    String?
+  paidAt       DateTime      @default(now()) @map("paid_at")
+  notes        String?
+  +Timestamps
+
+  @@index([invoiceId])
+  @@index([paidAt])
+  @@check(expression: sql`amount > 0`, name: "payment_amount_positive")
+  @@map("payments")
 }
