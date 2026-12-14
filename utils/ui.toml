@@ -1,12 +1,13 @@
 [general]
 default_mode = "dark"
+font_family = "Geist"
+font_size = 14
 buttons_rounded = 24
-cards_rounded = 12
-inputs_rounded = 10
-radius = 8
-radius_lg = 12
-font_size = 15
-shadow = true
+inputs_rounded = 24
+cards_rounded = 16
+radius = 16
+radius_lg = 24
+shadow = false
 
 [theme.dark]
 background = "#070708"

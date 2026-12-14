@@ -4,6 +4,7 @@ use gpui_kit::component::TitleBar;
 use gpui_pages::{ApplicationExt, PageManager, PagesConfig, include_pages};
 
 pub mod api;
+pub mod assets;
 pub mod auth;
 pub mod ui;
 
@@ -16,7 +17,7 @@ include_pages!();
 fn main() {
     use crate::auth::AuthExt;
 
-    let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
+    let app = gpui_kit::application().with_assets(assets::Assets);
     let config = PagesConfig::new()
         .default_animation(gpui_pages::PageAnimation::SlideUpFade)
         .loading_delay(Duration::from_millis(80))
@@ -32,6 +33,9 @@ fn main() {
         });
 
     app.use_pages().run_with(move |cx| {
+        if let Err(err) = cx.text_system().add_fonts(assets::load_fonts()) {
+            eprintln!("failed to load UI fonts: {err}");
+        }
         gpui_kit::init(cx);
         ui::init(cx);
         api::init(cx);

@@ -83,11 +83,15 @@ fn default_buttons_rounded() -> f32 {
 }
 
 fn default_cards_rounded() -> f32 {
-    12.0
+    16.0
 }
 
 fn default_inputs_rounded() -> f32 {
-    10.0
+    24.0
+}
+
+fn default_font_family() -> Option<String> {
+    Some("Geist".to_string())
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -95,6 +99,8 @@ fn default_inputs_rounded() -> f32 {
 pub struct GeneralConfig {
     #[serde(default = "default_mode_string")]
     pub default_mode: String,
+    #[serde(default = "default_font_family")]
+    pub font_family: Option<String>,
     #[serde(default = "default_buttons_rounded", deserialize_with = "de_f32_or_str")]
     pub buttons_rounded: f32,
     #[serde(default = "default_cards_rounded", deserialize_with = "de_f32_or_str")]
@@ -114,13 +120,14 @@ impl Default for GeneralConfig {
     fn default() -> Self {
         Self {
             default_mode: default_mode_string(),
+            font_family: default_font_family(),
             buttons_rounded: default_buttons_rounded(),
             cards_rounded: default_cards_rounded(),
             inputs_rounded: default_inputs_rounded(),
-            radius: Some(8.0),
-            radius_lg: Some(12.0),
-            font_size: Some(15.0),
-            shadow: Some(true),
+            radius: Some(16.0),
+            radius_lg: Some(24.0),
+            font_size: Some(14.0),
+            shadow: Some(false),
         }
     }
 }
@@ -219,7 +226,11 @@ impl UiConfig {
     }
 
     pub fn font_size(&self) -> Pixels {
-        px(self.general.font_size.unwrap_or(15.0))
+        px(self.general.font_size.unwrap_or(14.0))
+    }
+
+    pub fn font_family(&self) -> SharedString {
+        non_empty(&self.general.font_family).unwrap_or_else(|| SharedString::from("Geist"))
     }
 
     pub fn active_palette(&self, mode: ThemeMode) -> &ThemePalette {
@@ -331,6 +342,7 @@ impl UiConfig {
             "Bodoque Light"
         });
         cfg.mode = mode;
+        cfg.font_family = non_empty(&self.general.font_family);
         cfg.font_size = self.general.font_size;
         cfg.radius = self
             .general
@@ -397,8 +409,11 @@ mod tests {
     #[test]
     fn parses_embedded_ui_toml() {
         let cfg = UiConfig::load();
+        assert_eq!(cfg.font_family().as_ref(), "Geist");
         assert_eq!(cfg.general.buttons_rounded, 24.0);
         assert_eq!(cfg.buttons_rounded(), px(24.0));
+        assert_eq!(cfg.inputs_rounded(), px(24.0));
+        assert_eq!(cfg.cards_rounded(), px(16.0));
         assert_eq!(cfg.theme.dark.background.as_deref(), Some("#070708"));
         assert_eq!(cfg.theme.light.background.as_deref(), Some("#f0f4fa"));
         assert!(cfg.input_background(ThemeMode::Dark).is_some());

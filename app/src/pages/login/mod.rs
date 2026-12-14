@@ -1,9 +1,9 @@
 use gpui_kit::component::{
-    ActiveTheme as _, StyledExt as _,
+    ActiveTheme as _, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
     input::{Input, InputEvent, InputState},
 };
-use gpui_kit::{Entity, px};
+use gpui_kit::{Entity, InteractiveElement, StatefulInteractiveElement as _, px, svg};
 use gpui_pages::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -66,13 +66,7 @@ impl LoginPage {
         let api = cx.api();
         cx.spawn_in(window, async move |this, cx| {
             let result = api
-                .post_json(
-                    "/auth/login",
-                    &LoginRequest {
-                        identifier,
-                        password,
-                    },
-                )
+                .post_json("/auth/login", &LoginRequest { identifier, password })
                 .await;
 
             let _ = this.update_in(cx, |page, window, cx| {
@@ -155,88 +149,176 @@ impl Page for LoginPage {
 
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
+        let is_dark = theme.mode.is_dark();
+        let fg = theme.foreground;
+        let title_fg = if is_dark {
+            theme.primary_foreground
+        } else {
+            fg
+        };
         let border = theme.border;
+        let surface = theme.popover;
         let muted_fg = theme.muted_foreground;
+        let accent = theme.accent;
         let danger = theme.danger;
-        let card_bg = theme.popover;
-        let input_bg = cx.ui().input_background(theme.mode);
-        let cards_rounded = cx.ui().cards_rounded();
-        let inputs_rounded = cx.ui().inputs_rounded();
-        let buttons_rounded = cx.ui().buttons_rounded();
+
+        let ui = cx.ui();
+        let input_bg = ui.input_background(theme.mode);
+        let hover_bg = ui
+            .surface_hover(theme.mode)
+            .unwrap_or(theme.secondary_hover);
+        let primary_border = ui.primary_border(theme.mode);
+        let cards_rounded = ui.cards_rounded();
+        let inputs_rounded = ui.inputs_rounded();
+        let buttons_rounded = ui.buttons_rounded();
+
+        let theme_icon = if is_dark {
+            "icons/sun.svg"
+        } else {
+            "icons/moon.svg"
+        };
 
         div()
             .size_full()
+            .relative()
             .flex()
             .items_center()
             .justify_center()
-            .p_6()
+            .px_6()
+            .pb_8()
             .child(
                 div()
-                    .w(px(360.))
-                    .p_6()
-                    .rounded(cards_rounded)
-                    .border_1()
-                    .border_color(border)
-                    .bg(card_bg)
+                    .id("login-theme-toggle")
+                    .absolute()
+                    .top_4()
+                    .right_5()
+                    .size(px(32.))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(hover_bg))
+                    .on_click(cx.listener(|_, _, _, cx| {
+                        cx.toggle_theme_mode();
+                    }))
+                    .child(
+                        svg()
+                            .path(theme_icon)
+                            .size(px(15.))
+                            .text_color(muted_fg),
+                    ),
+            )
+            .child(
+                div()
+                    .w(px(336.))
                     .flex()
                     .flex_col()
-                    .gap_4()
+                    .gap_6()
                     .child(
                         div()
                             .flex()
                             .flex_col()
-                            .gap_1()
-                            .child(div().text_xl().font_semibold().child("Bodoque"))
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(muted_fg)
-                                    .child("Inicia sesión para continuar"),
-                            ),
-                    )
-                    .when_some(self.identifier_input.as_ref(), |el, state| {
-                        el.child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .child(
+                            .gap_3()
+                            .when_some(self.identifier_input.as_ref(), |el, state| {
+                                el.child(
                                     div()
-                                        .text_xs()
-                                        .text_color(muted_fg)
-                                        .child("Usuario o correo"),
+                                        .flex()
+                                        .flex_col()
+                                        .gap_1p5()
+                                        .child(
+                                            div()
+                                                .pl_3()
+                                                .text_xs()
+                                                .font_medium()
+                                                .text_color(muted_fg)
+                                                .child("Usuario o correo"),
+                                        )
+                                        .child(
+                                            Input::new(state)
+                                                .large()
+                                                .rounded(inputs_rounded)
+                                                .px_3p5()
+                                                .when_some(input_bg, |input, bg| input.bg(bg))
+                                                .prefix(
+                                                    div()
+                                                        .pr_1p5()
+                                                        .flex()
+                                                        .items_center()
+                                                        .child(
+                                                            svg()
+                                                                .path("icons/user.svg")
+                                                                .size(px(15.))
+                                                                .text_color(muted_fg),
+                                                        ),
+                                                ),
+                                        ),
                                 )
-                                .child(
-                                    Input::new(state)
-                                        .rounded(inputs_rounded)
-                                        .when_some(input_bg, |input, bg| input.bg(bg)),
-                                ),
-                        )
-                    })
-                    .when_some(self.password_input.as_ref(), |el, state| {
+                            })
+                            .when_some(self.password_input.as_ref(), |el, state| {
+                                el.child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_1p5()
+                                        .child(
+                                            div()
+                                                .pl_3()
+                                                .text_xs()
+                                                .font_medium()
+                                                .text_color(muted_fg)
+                                                .child("Contraseña"),
+                                        )
+                                        .child(
+                                            Input::new(state)
+                                                .large()
+                                                .mask_toggle()
+                                                .rounded(inputs_rounded)
+                                                .px_3p5()
+                                                .when_some(input_bg, |input, bg| input.bg(bg))
+                                                .prefix(
+                                                    div()
+                                                        .pr_1p5()
+                                                        .flex()
+                                                        .items_center()
+                                                        .child(
+                                                            svg()
+                                                                .path("icons/lock.svg")
+                                                                .size(px(15.))
+                                                                .text_color(muted_fg),
+                                                        ),
+                                                ),
+                                        ),
+                                )
+                            }),
+                    )
+                    .when_some(self.error.as_ref(), |el, message| {
                         el.child(
                             div()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .child(div().text_xs().text_color(muted_fg).child("Contraseña"))
-                                .child(
-                                    Input::new(state)
-                                        .mask_toggle()
-                                        .rounded(inputs_rounded)
-                                        .when_some(input_bg, |input, bg| input.bg(bg)),
-                                ),
+                                .rounded(cards_rounded)
+                                .px_4()
+                                .py_2p5()
+                                .bg(danger.opacity(0.10))
+                                .border_1()
+                                .border_color(danger.opacity(0.28))
+                                .text_xs()
+                                .text_color(danger)
+                                .child(message.clone()),
                         )
-                    })
-                    .when_some(self.error.as_ref(), |el, message| {
-                        el.child(div().text_sm().text_color(danger).child(message.clone()))
                     })
                     .child(
                         Button::new("login-submit")
                             .primary()
-                            .label("Iniciar sesión")
-                            .loading(self.loading)
+                            .w_full()
+                            .h(px(42.))
                             .rounded(buttons_rounded)
+                            .when_some(primary_border, |b, c| b.border_1().border_color(c))
+                            .label(if self.loading {
+                                "Verificando..."
+                            } else {
+                                "Iniciar sesión"
+                            })
+                            .loading(self.loading)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.submit(window, cx);
                             })),
