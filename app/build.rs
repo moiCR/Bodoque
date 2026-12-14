@@ -12,6 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-env-changed=APP_SECRET");
     println!("cargo:rerun-if-env-changed=API_BASE_URL");
     println!("cargo:rerun-if-changed=.env");
+    println!("cargo:rerun-if-changed=../utils/ui.toml");
 
     let dotenv = load_dotenv(Path::new(".env"));
     let is_release = env::var("PROFILE").as_deref() == Ok("release");

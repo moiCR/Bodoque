@@ -6,6 +6,7 @@ use gpui_pages::prelude::*;
 
 use crate::api::ApiExt;
 use crate::auth::AuthExt;
+use crate::ui::UiExt;
 
 pub struct HomePage {
     test: String,
@@ -42,6 +43,7 @@ impl Page for HomePage {
             .map(|u| format!("Sesión: {} ({})", u.display_name(), u.role))
             .unwrap_or_else(|| "Sin sesión".into());
         let muted_fg = cx.theme().muted_foreground;
+        let buttons_rounded = cx.ui().buttons_rounded();
 
         div()
             .size_full()
@@ -57,19 +59,32 @@ impl Page for HomePage {
                     .child(format!("Backend: {}", self.test)),
             )
             .child(
-                div().child(
-                    Button::new("logout-btn")
-                        .secondary()
-                        .label("Cerrar sesión")
-                        .on_click(cx.listener(|_, _, window, cx| {
-                            cx.logout();
-                            if let Some(manager) = router(window, cx) {
-                                manager.update(cx, |m, cx| {
-                                    let _ = m.replace("/login", cx);
-                                });
-                            }
-                        })),
-                ),
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(
+                        Button::new("theme-toggle-btn")
+                            .secondary()
+                            .rounded(buttons_rounded)
+                            .label("Cambiar tema")
+                            .on_click(cx.listener(|_, _, _, cx| {
+                                cx.toggle_theme_mode();
+                            })),
+                    )
+                    .child(
+                        Button::new("logout-btn")
+                            .secondary()
+                            .rounded(buttons_rounded)
+                            .label("Cerrar sesión")
+                            .on_click(cx.listener(|_, _, window, cx| {
+                                cx.logout();
+                                if let Some(manager) = router(window, cx) {
+                                    manager.update(cx, |m, cx| {
+                                        let _ = m.replace("/login", cx);
+                                    });
+                                }
+                            })),
+                    ),
             )
     }
 }

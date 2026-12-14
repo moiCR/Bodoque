@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::ApiExt;
 use crate::auth::{AuthExt, AuthUser};
+use crate::ui::UiExt;
 
 #[derive(Serialize)]
 struct LoginRequest {
@@ -65,7 +66,13 @@ impl LoginPage {
         let api = cx.api();
         cx.spawn_in(window, async move |this, cx| {
             let result = api
-                .post_json("/auth/login", &LoginRequest { identifier, password })
+                .post_json(
+                    "/auth/login",
+                    &LoginRequest {
+                        identifier,
+                        password,
+                    },
+                )
                 .await;
 
             let _ = this.update_in(cx, |page, window, cx| {
@@ -151,7 +158,11 @@ impl Page for LoginPage {
         let border = theme.border;
         let muted_fg = theme.muted_foreground;
         let danger = theme.danger;
-        let card_bg = theme.secondary;
+        let card_bg = theme.popover;
+        let input_bg = cx.ui().input_background(theme.mode);
+        let cards_rounded = cx.ui().cards_rounded();
+        let inputs_rounded = cx.ui().inputs_rounded();
+        let buttons_rounded = cx.ui().buttons_rounded();
 
         div()
             .size_full()
@@ -163,7 +174,7 @@ impl Page for LoginPage {
                 div()
                     .w(px(360.))
                     .p_6()
-                    .rounded_lg()
+                    .rounded(cards_rounded)
                     .border_1()
                     .border_color(border)
                     .bg(card_bg)
@@ -189,8 +200,17 @@ impl Page for LoginPage {
                                 .flex()
                                 .flex_col()
                                 .gap_1()
-                                .child(div().text_xs().text_color(muted_fg).child("Usuario o correo"))
-                                .child(Input::new(state)),
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(muted_fg)
+                                        .child("Usuario o correo"),
+                                )
+                                .child(
+                                    Input::new(state)
+                                        .rounded(inputs_rounded)
+                                        .when_some(input_bg, |input, bg| input.bg(bg)),
+                                ),
                         )
                     })
                     .when_some(self.password_input.as_ref(), |el, state| {
@@ -200,7 +220,12 @@ impl Page for LoginPage {
                                 .flex_col()
                                 .gap_1()
                                 .child(div().text_xs().text_color(muted_fg).child("Contraseña"))
-                                .child(Input::new(state).mask_toggle()),
+                                .child(
+                                    Input::new(state)
+                                        .mask_toggle()
+                                        .rounded(inputs_rounded)
+                                        .when_some(input_bg, |input, bg| input.bg(bg)),
+                                ),
                         )
                     })
                     .when_some(self.error.as_ref(), |el, message| {
@@ -211,6 +236,7 @@ impl Page for LoginPage {
                             .primary()
                             .label("Iniciar sesión")
                             .loading(self.loading)
+                            .rounded(buttons_rounded)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.submit(window, cx);
                             })),

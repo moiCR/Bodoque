@@ -1,4 +1,4 @@
-use gpui_kit::component::TitleBar;
+use gpui_kit::component::{ActiveTheme as _, TitleBar};
 use gpui_pages::prelude::*;
 
 pub(crate) struct RootLayout(AnyView);
@@ -17,8 +17,14 @@ impl PageLayout for RootLayout {
             .and_then(|manager| manager.read(cx).current_title(cx))
             .unwrap_or_else(|| "App".into());
 
+        let theme = cx.theme();
+        let bg = theme.background;
+        let fg = theme.foreground;
+
         div()
             .size_full()
+            .bg(bg)
+            .text_color(fg)
             .flex()
             .flex_col()
             .child(TitleBar::new().child(div().text_sm().child(title)))

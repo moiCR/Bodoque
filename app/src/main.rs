@@ -5,6 +5,7 @@ use gpui_pages::{ApplicationExt, PageManager, PagesConfig, include_pages};
 
 pub mod api;
 pub mod auth;
+pub mod ui;
 
 #[rustfmt::skip]
 #[path = "pages_modules.rs"]
@@ -32,6 +33,7 @@ fn main() {
 
     app.use_pages().run_with(move |cx| {
         gpui_kit::init(cx);
+        ui::init(cx);
         api::init(cx);
         auth::init(cx);
 
