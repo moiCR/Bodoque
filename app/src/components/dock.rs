@@ -16,8 +16,10 @@ use crate::ui::UiExt;
 pub const DOCK_HEIGHT: f32 = 56.0;
 pub const DOCK_BALL_SIZE: f32 = 56.0;
 pub const DOCK_PADDING: f32 = 6.0;
-pub const DOCK_RADIUS: f32 = 28.0;
+pub const DOCK_BALL_RADIUS: f32 = 28.0;
+pub const DOCK_EXPANDED_RADIUS: f32 = 20.0;
 pub const ITEM_SIZE: f32 = 44.0;
+pub const ITEM_RADIUS: f32 = 14.0;
 pub const ITEM_GAP: f32 = 4.0;
 pub const ITEM_STRIDE: f32 = ITEM_SIZE + ITEM_GAP;
 pub const ICON_SIZE: f32 = 19.0;
@@ -76,6 +78,7 @@ pub struct DockItemAnim {
 pub struct DockEntranceFrame {
     pub width: f32,
     pub height: f32,
+    pub radius: f32,
     pub dock_offset_y: f32,
     pub dock_opacity: f32,
     pub dot_opacity: f32,
@@ -106,7 +109,7 @@ fn ease_out_back(t: f32) -> f32 {
     1.0 + c3 * (t - 1.0).powi(3) + c1 * (t - 1.0).powi(2)
 }
 
-/// Samples the multi-phase entrance choreography (ball pop -> horizontal pill expand -> item fade-in).
+/// Samples the multi-phase entrance choreography (ball pop -> horizontal squircle expand -> item fade-in).
 pub fn sample_entrance(elapsed_ms: f32, item_count: usize) -> DockEntranceFrame {
     let elapsed_ms = elapsed_ms.max(0.0);
     let finished = elapsed_ms >= TOTAL_ENTER_MS;
@@ -138,10 +141,10 @@ pub fn sample_entrance(elapsed_ms: f32, item_count: usize) -> DockEntranceFrame 
         0.0
     };
 
-    let width = if finished {
-        DOCK_EXPANDED_WIDTH
+    let (width, radius) = if finished {
+        (DOCK_EXPANDED_WIDTH, DOCK_EXPANDED_RADIUS)
     } else if elapsed_ms < EXPAND_START_MS {
-        height
+        (height, height * 0.5)
     } else {
         let spring_dt = (elapsed_ms - EXPAND_START_MS) / 1000.0;
         let expand_progress = SpringConfig::new(280.0, 26.0, 1.0)
@@ -154,7 +157,12 @@ pub fn sample_entrance(elapsed_ms: f32, item_count: usize) -> DockEntranceFrame 
                 spring_dt,
             )
             .position;
-        (DOCK_BALL_SIZE + (DOCK_EXPANDED_WIDTH - DOCK_BALL_SIZE) * expand_progress).max(height)
+        let width =
+            (DOCK_BALL_SIZE + (DOCK_EXPANDED_WIDTH - DOCK_BALL_SIZE) * expand_progress).max(height);
+        let morph = expand_progress.clamp(0.0, 1.0);
+        let start_radius = height * 0.5;
+        let radius = start_radius + (DOCK_EXPANDED_RADIUS - start_radius) * morph;
+        (width, radius)
     };
 
     let mut items = Vec::with_capacity(item_count);
@@ -181,6 +189,7 @@ pub fn sample_entrance(elapsed_ms: f32, item_count: usize) -> DockEntranceFrame 
     DockEntranceFrame {
         width,
         height,
+        radius,
         dock_offset_y,
         dock_opacity,
         dot_opacity,
@@ -314,7 +323,7 @@ pub fn render_dock(
                 .top(px(ind_top))
                 .w(px(ind_w))
                 .h(px(ind_h))
-                .rounded_full()
+                .rounded(px(ITEM_RADIUS))
                 .bg(indicator_fill)
                 .when_some(primary_border, |el, color| {
                     el.border_1()
@@ -344,7 +353,7 @@ pub fn render_dock(
                 .relative()
                 .top(px(item_anim.offset_y))
                 .size(px(ITEM_SIZE))
-                .rounded_full()
+                .rounded(px(ITEM_RADIUS))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -397,7 +406,7 @@ pub fn render_dock(
         .relative()
         .top(px(theme_anim.offset_y))
         .size(px(ITEM_SIZE))
-        .rounded_full()
+        .rounded(px(ITEM_RADIUS))
         .flex()
         .items_center()
         .justify_center()
@@ -421,7 +430,7 @@ pub fn render_dock(
         .relative()
         .top(px(logout_anim.offset_y))
         .size(px(ITEM_SIZE))
-        .rounded_full()
+        .rounded(px(ITEM_RADIUS))
         .flex()
         .items_center()
         .justify_center()
@@ -542,7 +551,7 @@ pub fn render_dock(
         .top(px(frame.dock_offset_y))
         .w(px(frame.width))
         .h(px(frame.height))
-        .rounded(px(DOCK_RADIUS))
+        .rounded(px(frame.radius))
         .bg(glass_bg)
         .border_1()
         .border_color(glass_rim)
@@ -552,7 +561,7 @@ pub fn render_dock(
             div()
                 .relative()
                 .size_full()
-                .rounded(px(DOCK_RADIUS))
+                .rounded(px(frame.radius))
                 .overflow_hidden()
                 .flex()
                 .flex_row()
@@ -594,6 +603,7 @@ mod tests {
         let t0 = sample_entrance(0.0, ENTRANCE_SLOT_COUNT);
         assert!(!t0.finished);
         assert!((t0.width - t0.height).abs() < 1e-4);
+        assert!((t0.radius - t0.height * 0.5).abs() < 1e-4);
         assert!(t0.height < DOCK_HEIGHT);
         assert!(t0.dock_offset_y > 0.0);
         assert_eq!(t0.items.len(), ENTRANCE_SLOT_COUNT);
@@ -602,18 +612,22 @@ mod tests {
         let t120 = sample_entrance(120.0, ENTRANCE_SLOT_COUNT);
         assert!(!t120.finished);
         assert!((t120.width - t120.height).abs() < 1e-4);
+        assert!((t120.radius - t120.height * 0.5).abs() < 1e-4);
         assert!(t120.dot_opacity > 0.9);
 
         let t400 = sample_entrance(400.0, ENTRANCE_SLOT_COUNT);
         assert!(!t400.finished);
         assert!(t400.width > DOCK_BALL_SIZE);
         assert!(t400.width <= DOCK_EXPANDED_WIDTH + 12.0);
+        assert!(t400.radius < DOCK_BALL_RADIUS);
+        assert!(t400.radius >= DOCK_EXPANDED_RADIUS);
         assert!(t400.items[0].opacity > t400.items[5].opacity);
 
         let end = sample_entrance(TOTAL_ENTER_MS, ENTRANCE_SLOT_COUNT);
         assert!(end.finished);
         assert_eq!(end.width, DOCK_EXPANDED_WIDTH);
         assert_eq!(end.height, DOCK_HEIGHT);
+        assert_eq!(end.radius, DOCK_EXPANDED_RADIUS);
         assert_eq!(end.dock_offset_y, 0.0);
         assert_eq!(end.dock_opacity, 1.0);
         assert_eq!(end.dot_opacity, 0.0);
