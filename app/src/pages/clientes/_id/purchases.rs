@@ -1,12 +1,12 @@
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _};
-use gpui_kit::{AnyElement, InteractiveElement, StatefulInteractiveElement as _, Styled, px, svg};
+use gpui_kit::{AnyElement, Hsla, InteractiveElement, Styled, px, svg};
 use gpui_pages::prelude::*;
 
 use crate::api::customers::format_colones;
+use crate::components::action_menu::{ActionMenu, ActionMenuItem};
 use crate::components::card::{card_surface, card_surface_hover};
-use crate::ui::UiExt;
+use crate::components::icon_button::IconButton;
 
 use super::CustomerDetailPage;
 
@@ -14,11 +14,11 @@ fn purchase_badge_style(
     invoice_number: Option<i32>,
     invoice_status: Option<&str>,
     is_dark: bool,
-    accent: gpui_kit::Hsla,
-    success: gpui_kit::Hsla,
-    warning: gpui_kit::Hsla,
-    muted_fg: gpui_kit::Hsla,
-) -> (String, gpui_kit::Hsla, gpui_kit::Hsla) {
+    accent: Hsla,
+    success: Hsla,
+    warning: Hsla,
+    muted_fg: Hsla,
+) -> (String, Hsla, Hsla) {
     let Some(num) = invoice_number else {
         return (
             "Sin facturar".to_string(),
@@ -52,10 +52,10 @@ fn purchase_badge_style(
 
 fn purchase_payment_badge_style(
     payment_status: &str,
-    accent: gpui_kit::Hsla,
-    success: gpui_kit::Hsla,
-    warning: gpui_kit::Hsla,
-) -> (&'static str, gpui_kit::Hsla, gpui_kit::Hsla) {
+    accent: Hsla,
+    success: Hsla,
+    warning: Hsla,
+) -> (&'static str, Hsla, Hsla) {
     match payment_status {
         "paid" => ("Pagado", success, success.opacity(0.14)),
         "partial" => ("Abonado", accent, accent.opacity(0.14)),
@@ -67,26 +67,9 @@ pub(super) fn render_purchases(
     page: &CustomerDetailPage,
     cx: &mut Context<CustomerDetailPage>,
 ) -> AnyElement {
-    let (
-        is_dark,
-        title_fg,
-        muted,
-        muted_fg,
-        border,
-        ring,
-        accent,
-        primary,
-        primary_fg,
-        primary_border,
-        primary_hover,
-        success,
-        warning,
-        danger,
-    ) = {
+    let (is_dark, title_fg, muted, muted_fg, border, ring, accent, primary, success, warning) = {
         let theme = cx.theme();
-        let ui = cx.ui();
-        let mode = theme.mode;
-        let is_dark = mode.is_dark();
+        let is_dark = theme.mode.is_dark();
         (
             is_dark,
             if is_dark {
@@ -100,12 +83,8 @@ pub(super) fn render_purchases(
             theme.ring,
             theme.accent,
             theme.primary,
-            theme.primary_foreground,
-            ui.primary_border(mode),
-            theme.primary_hover,
             theme.success,
             theme.warning,
-            theme.danger,
         )
     };
 
@@ -132,67 +111,33 @@ pub(super) fn render_purchases(
         .gap_4()
         .child(div().text_xs().text_color(muted_fg).child(summary_text))
         .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(8.))
-                .when(summary.uninvoiced_count > 0, |el| {
-                    el.child(
-                        Button::new("cliente-purchases-generate")
-                            .secondary()
-                            .rounded(px(24.))
-                            .label("Generar factura")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.open_generate_form(window, cx);
-                            })),
-                    )
-                })
-                .child(
-                    div()
-                        .id("cliente-purchases-new")
-                        .h(px(38.))
-                        .px(px(16.))
-                        .rounded(px(24.))
-                        .bg(primary)
-                        .when_some(primary_border, |el, color| {
-                            el.border_1()
-                                .border_color(color.opacity(if is_dark { 0.45 } else { 0.20 }))
-                        })
-                        .hover(move |s| s.bg(primary_hover))
-                        .cursor_pointer()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(6.))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_purchase_form(window, cx);
-                        }))
-                        .child(
-                            svg()
-                                .path("icons/plus.svg")
-                                .size(px(14.))
-                                .text_color(primary_fg),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(primary_fg)
-                                .child("Nueva compra"),
-                        ),
-                ),
+            IconButton::new("cliente-purchases-new", "icons/plus.svg")
+                .primary()
+                .size(px(38.))
+                .icon_size(px(16.))
+                .pill()
+                .tooltip("Nueva compra")
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.open_purchase_form(window, cx);
+                })),
         );
 
     let body: AnyElement = if page.billing_loading && page.purchases.is_empty() {
-        card_surface(cx)
+        div()
             .w_full()
-            .p(px(18.))
             .flex()
             .flex_col()
             .gap(px(10.))
-            .child(Skeleton::new().w(px(220.)).h(px(16.)).rounded(px(6.)))
-            .child(Skeleton::new().secondary().w_full().h(px(36.)).rounded(px(10.)))
+            .children((0..3).map(|_| {
+                card_surface(cx)
+                    .w_full()
+                    .p(px(18.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    .child(Skeleton::new().w(px(220.)).h(px(16.)).rounded(px(6.)))
+                    .child(Skeleton::new().secondary().w_full().h(px(32.)).rounded(px(10.)))
+            }))
             .into_any_element()
     } else if page.purchases.is_empty() {
         card_surface(cx)
@@ -229,7 +174,7 @@ pub(super) fn render_purchases(
                 div()
                     .text_xs()
                     .text_color(muted_fg)
-                    .child("Agrega productos que este cliente compró o va a comprar para incluirlos en su próxima factura."),
+                    .child("Agrega productos que este cliente compró o va a comprar para incluirlos en el próximo corte global."),
             )
             .into_any_element()
     } else {
@@ -294,13 +239,65 @@ pub(super) fn render_purchases(
                 )
             };
 
+            let menu = ActionMenu::new(("cliente-purchase-menu", idx))
+                .tooltip("Acciones de compra")
+                .when(!is_paid, |menu| {
+                    menu.item(
+                        ActionMenuItem::new("Abonar", "icons/hand-coins.svg").on_click(
+                            cx.listener(move |this, _, window, cx| {
+                                this.open_purchase_payment_form(
+                                    pid_abono.clone(),
+                                    desc_abono.clone(),
+                                    total_abono.clone(),
+                                    rem_abono.clone(),
+                                    window,
+                                    cx,
+                                );
+                            }),
+                        ),
+                    )
+                    .item(
+                        ActionMenuItem::new("Marcar como pagado", "icons/check.svg").on_click(
+                            cx.listener(move |this, _, window, cx| {
+                                this.mark_purchase_paid(&pid_full, window, cx);
+                            }),
+                        ),
+                    )
+                })
+                .item(
+                    ActionMenuItem::new(
+                        if is_delivered {
+                            "Marcar pendiente de entrega"
+                        } else {
+                            "Marcar como entregado"
+                        },
+                        if is_delivered {
+                            "icons/package.svg"
+                        } else {
+                            "icons/check.svg"
+                        },
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.toggle_delivered(&pid_deliv, !is_delivered, window, cx);
+                    })),
+                )
+                .when(is_uninvoiced, |menu| {
+                    menu.separator().item(
+                        ActionMenuItem::new("Eliminar compra", "icons/trash.svg")
+                            .danger(true)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.remove_purchase(&purchase_id, window, cx);
+                            })),
+                    )
+                });
+
             list = list.child(
                 card_surface(cx)
                     .id(("cliente-purchase-row", idx))
                     .w_full()
                     .px(px(18.))
                     .py(px(15.))
-                    .hover(move |s| s.bg(hover_bg).border_color(ring.opacity(0.55)))
+                    .hover(move |s| s.bg(hover_bg).border_color(ring.opacity(0.65)))
                     .flex()
                     .flex_row()
                     .items_center()
@@ -312,7 +309,7 @@ pub(super) fn render_purchases(
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .gap(px(3.))
+                            .gap(px(4.))
                             .child(
                                 div()
                                     .flex()
@@ -352,33 +349,16 @@ pub(super) fn render_purchases(
                                     )
                                     .child(
                                         div()
-                                            .id(("cliente-purchase-deliv", idx))
                                             .px(px(8.))
                                             .py(px(2.))
                                             .rounded(px(7.))
                                             .bg(deliv_bg)
                                             .border_1()
                                             .border_color(deliv_border)
-                                            .cursor_pointer()
-                                            .hover(move |s| {
-                                                s.bg(success.opacity(if is_dark {
-                                                    0.24
-                                                } else {
-                                                    0.20
-                                                }))
-                                            })
                                             .flex()
                                             .flex_row()
                                             .items_center()
                                             .gap(px(4.))
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.toggle_delivered(
-                                                    &pid_deliv,
-                                                    !is_delivered,
-                                                    window,
-                                                    cx,
-                                                );
-                                            }))
                                             .when(is_delivered, |el| {
                                                 el.child(
                                                     svg()
@@ -430,56 +410,7 @@ pub(super) fn render_purchases(
                                     )
                                     .child(div().text_xs().text_color(muted_fg).child(qty_line)),
                             )
-                            .when(!is_paid, |el| {
-                                el.child(
-                                    Button::new(("cliente-purchase-mark-paid", idx))
-                                        .secondary()
-                                        .rounded(px(24.))
-                                        .label("Marcar pagado")
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.mark_purchase_paid(&pid_full, window, cx);
-                                        })),
-                                )
-                                .child(
-                                    Button::new(("cliente-purchase-abonar", idx))
-                                        .primary()
-                                        .rounded(px(24.))
-                                        .label("Abonar")
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.open_purchase_payment_form(
-                                                pid_abono.clone(),
-                                                desc_abono.clone(),
-                                                total_abono.clone(),
-                                                rem_abono.clone(),
-                                                window,
-                                                cx,
-                                            );
-                                        })),
-                                )
-                            })
-                            .when(is_uninvoiced, |el| {
-                                el.child(
-                                    div()
-                                        .id(("cliente-purchase-del", idx))
-                                        .size(px(32.))
-                                        .rounded(px(9.))
-                                        .bg(muted)
-                                        .hover(move |s| s.bg(danger.opacity(0.16)))
-                                        .cursor_pointer()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.remove_purchase(&purchase_id, window, cx);
-                                        }))
-                                        .child(
-                                            svg()
-                                                .path("icons/trash.svg")
-                                                .size(px(14.))
-                                                .text_color(danger),
-                                        ),
-                                )
-                            }),
+                            .child(menu),
                     ),
             );
         }

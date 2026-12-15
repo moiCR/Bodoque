@@ -93,6 +93,7 @@ model BillingPeriod {
   endDate          Date?     @map("end_date")
   defaultIssueDate Date?     @map("default_issue_date")
   defaultDueDate   Date?     @map("default_due_date")
+  pdfKey           String?   @map("pdf_key")
   isClosed         Boolean   @default(false) @map("is_closed")
   +Timestamps
 

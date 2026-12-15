@@ -11,6 +11,7 @@ export interface BillingPeriodRecord {
   endDate: string | null;
   defaultIssueDate: string | null;
   defaultDueDate: string | null;
+  pdfKey?: string | null;
   isClosed: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -22,6 +23,7 @@ export interface CreatePeriodInput {
   endDate: string | null;
   defaultIssueDate: string | null;
   defaultDueDate: string | null;
+  pdfKey?: string | null;
   isClosed: boolean;
 }
 

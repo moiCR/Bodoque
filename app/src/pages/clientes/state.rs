@@ -6,6 +6,7 @@ use crate::api::ApiExt;
 use crate::api::customers::{
     SaveCustomerPayload, create_customer, parse_optional_coords, parse_shipping_amount,
 };
+use crate::state::{CustomerManagerExt, NotificationExt as _, NotificationType};
 
 pub(super) struct CustomerFormState {
     pub(super) name_input: Entity<InputState>,
@@ -18,7 +19,6 @@ pub(super) struct CustomerFormState {
     pub(super) lng_input: Entity<InputState>,
     pub(super) _subscriptions: Vec<gpui::Subscription>,
     pub(super) saving: bool,
-    pub(super) error: Option<String>,
 }
 
 fn opt_trimmed(input: &Entity<InputState>, cx: &App) -> Option<String> {
@@ -70,7 +70,6 @@ impl super::ClientesPage {
             lng_input,
             _subscriptions: subscriptions,
             saving: false,
-            error: None,
         });
         cx.notify();
     }
@@ -93,20 +92,18 @@ impl super::ClientesPage {
 
         let name = form.name_input.read(cx).value().trim().to_string();
         if name.is_empty() {
-            if let Some(form) = self.form_open.as_mut() {
-                form.error = Some("El nombre del cliente es obligatorio".into());
-                cx.notify();
-            }
+            cx.send_notification(
+                NotificationType::Error,
+                "Datos inválidos",
+                "El nombre del cliente es obligatorio",
+            );
             return;
         }
 
         let shipping = match parse_shipping_amount(form.shipping_input.read(cx).value().as_ref()) {
             Ok(v) => v,
             Err(msg) => {
-                if let Some(form) = self.form_open.as_mut() {
-                    form.error = Some(msg.into());
-                    cx.notify();
-                }
+                cx.send_notification(NotificationType::Error, "Datos inválidos", msg);
                 return;
             }
         };
@@ -117,16 +114,13 @@ impl super::ClientesPage {
         ) {
             Ok(coords) => coords,
             Err(msg) => {
-                if let Some(form) = self.form_open.as_mut() {
-                    form.error = Some(msg.into());
-                    cx.notify();
-                }
+                cx.send_notification(NotificationType::Error, "Datos inválidos", msg);
                 return;
             }
         };
 
         let payload = SaveCustomerPayload {
-            name,
+            name: name.clone(),
             phone: opt_trimmed(&form.phone_input, cx),
             email: opt_trimmed(&form.email_input, cx),
             address: opt_trimmed(&form.address_input, cx),
@@ -138,23 +132,33 @@ impl super::ClientesPage {
 
         if let Some(form) = self.form_open.as_mut() {
             form.saving = true;
-            form.error = None;
         }
         cx.notify();
 
         let api = cx.api();
+        let manager = cx.customer_manager();
         cx.spawn_in(window, async move |this, cx| {
             let result = create_customer(&api, &payload).await;
-            let _ = this.update_in(cx, |page, window, cx| match result {
-                Ok(_) => {
+            let _ = this.update_in(cx, |page, _window, cx| match result {
+                Ok(created) => {
+                    manager.upsert_customer(created);
                     page.form_open = None;
-                    page.fetch_customers(window, cx);
+                    cx.send_notification(
+                        NotificationType::Success,
+                        "Cliente creado",
+                        name.clone(),
+                    );
+                    page.sync_visible_customers(cx);
                 }
                 Err(err) => {
                     if let Some(form) = page.form_open.as_mut() {
                         form.saving = false;
-                        form.error = Some(err);
                     }
+                    cx.send_notification(
+                        NotificationType::Error,
+                        "No se pudo crear el cliente",
+                        err,
+                    );
                     cx.notify();
                 }
             });

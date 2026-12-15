@@ -16,7 +16,7 @@ pub(super) fn render_login(
     window: &mut Window,
     cx: &mut Context<LoginPage>,
 ) -> AnyElement {
-    let (is_dark, title_fg, muted_fg, accent, primary, primary_border, danger) = {
+    let (is_dark, title_fg, muted_fg, accent, primary, primary_border) = {
         let theme = cx.theme();
         let ui = cx.ui();
         let mode = theme.mode;
@@ -32,7 +32,6 @@ pub(super) fn render_login(
             theme.accent,
             theme.primary,
             ui.primary_border(mode),
-            theme.danger,
         )
     };
 
@@ -47,29 +46,27 @@ pub(super) fn render_login(
         "icons/moon.svg"
     };
 
-    let identifier_el = match page.identifier_input.clone() {
-        Some(state) => Some(integrated_field(
+    let identifier_el = page.identifier_input.clone().map(|state| {
+        integrated_field(
             "login-identifier-field",
             "Usuario o correo",
             &state,
             false,
             window,
             &mut *cx,
-        )),
-        None => None,
-    };
+        )
+    });
 
-    let password_el = match page.password_input.clone() {
-        Some(state) => Some(integrated_field(
+    let password_el = page.password_input.clone().map(|state| {
+        integrated_field(
             "login-password-field",
             "Contraseña",
             &state,
             true,
             window,
             &mut *cx,
-        )),
-        None => None,
-    };
+        )
+    });
 
     let badge_border = primary_border
         .unwrap_or(primary)
@@ -148,21 +145,6 @@ pub(super) fn render_login(
                         .children(identifier_el)
                         .children(password_el),
                 )
-                .when_some(page.error.as_ref(), |el, message| {
-                    el.child(
-                        div()
-                            .mt(px(12.))
-                            .rounded(px(FIELD_RADIUS))
-                            .px(px(14.))
-                            .py(px(10.))
-                            .bg(danger.opacity(0.10))
-                            .border_1()
-                            .border_color(danger.opacity(0.28))
-                            .text_xs()
-                            .text_color(danger)
-                            .child(message.clone()),
-                    )
-                })
                 .child(
                     div().mt(px(16.)).child(
                         Button::new("login-submit")

@@ -1,12 +1,13 @@
 use std::time::Duration;
 
 use gpui_kit::base::{Spring, Transition, spring, transition};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     AnyElement, BoxShadow, ElementId, Hsla, InteractiveElement, StatefulInteractiveElement as _,
     point, px, svg, white,
 };
 use gpui_pages::prelude::*;
+
+use crate::components::tooltip::action_tooltip;
 
 use super::motion::{
     DIVIDER_BLOCK_WIDTH, DockEntranceFrame, ICON_SIZE, ITEM_GAP, ITEM_RADIUS, ITEM_SIZE,
@@ -24,12 +25,17 @@ pub const NAV_ITEMS: [NavItem; NAV_COUNT] = [
     NavItem {
         label: "Inicio",
         route: "/",
-        icon: "icons/dashboard.svg",
+        icon: "icons/house.svg",
     },
     NavItem {
         label: "Clientes",
         route: "/clientes",
         icon: "icons/user.svg",
+    },
+    NavItem {
+        label: "Facturas",
+        route: "/facturas",
+        icon: "icons/file-text.svg",
     },
     NavItem {
         label: "Productos",
@@ -41,8 +47,10 @@ pub const NAV_ITEMS: [NavItem; NAV_COUNT] = [
 pub fn active_nav_index(path: &str) -> usize {
     if path == "/clientes" || path.starts_with("/clientes/") {
         1
-    } else if path == "/productos" || path.starts_with("/productos/") {
+    } else if path == "/facturas" || path.starts_with("/facturas/") {
         2
+    } else if path == "/productos" || path.starts_with("/productos/") {
+        3
     } else {
         0
     }
@@ -166,7 +174,7 @@ pub(super) fn render_nav_group(
                 .cursor_pointer()
                 .opacity(item_anim.opacity)
                 .when(!is_active, |el| el.hover(move |s| s.bg(item_hover_bg)))
-                .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+                .tooltip(move |_, cx| action_tooltip(label, cx))
                 .on_click(move |_, window, cx| {
                     if let Some(manager) = router(window, cx) {
                         manager.update(cx, |m, cx| {
@@ -217,7 +225,7 @@ pub(super) fn render_settings_group(frame: &DockEntranceFrame, colors: &DockColo
         .cursor_pointer()
         .opacity(settings_anim.opacity)
         .hover(move |s| s.bg(item_hover_bg))
-        .tooltip(|window, cx| Tooltip::new("Ajustes").build(window, cx))
+        .tooltip(|_, cx| action_tooltip("Ajustes", cx))
         .on_click(|_, _, _| {})
         .child(
             svg()
@@ -246,8 +254,10 @@ mod tests {
         assert_eq!(active_nav_index("/"), 0);
         assert_eq!(active_nav_index("/clientes"), 1);
         assert_eq!(active_nav_index("/clientes/42"), 1);
-        assert_eq!(active_nav_index("/productos"), 2);
-        assert_eq!(active_nav_index("/productos/abc"), 2);
+        assert_eq!(active_nav_index("/facturas"), 2);
+        assert_eq!(active_nav_index("/facturas/abc"), 2);
+        assert_eq!(active_nav_index("/productos"), 3);
+        assert_eq!(active_nav_index("/productos/abc"), 3);
         assert_eq!(active_nav_index("/desconocido"), 0);
     }
 }

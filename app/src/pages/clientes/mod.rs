@@ -1,7 +1,7 @@
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::{App, Entity, Task, px};
+use gpui_kit::{App, Entity, px};
 use gpui_pages::prelude::*;
 
 use crate::api::ApiExt;
@@ -26,7 +26,6 @@ pub struct ClientesPage {
     pub(super) list_anim_at: Option<Instant>,
     pub(super) search_input: Option<Entity<InputState>>,
     _search_subscriptions: Vec<gpui::Subscription>,
-    debounce_task: Option<Task<()>>,
     form_open: Option<CustomerFormState>,
 }
 
@@ -38,93 +37,81 @@ impl ClientesPage {
             .unwrap_or_default()
     }
 
-    pub(super) fn fetch_customers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn sync_visible_customers(&mut self, cx: &mut Context<Self>) {
+        let query = self.search_query(cx);
+        let items = cx
+            .customer_manager()
+            .list(&query, self.include_inactive);
+        self.customers = items;
+        self.error = None;
+        self.list_anim_at = Some(cx.background_executor().now());
+        cx.notify();
+    }
+
+    pub(super) fn refresh_from_backend(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.request_seq = self.request_seq.wrapping_add(1);
         let seq = self.request_seq;
         self.loading = true;
         self.error = None;
         cx.notify();
 
-        let query = self.search_query(cx);
-        let include_inactive = self.include_inactive;
         let api = cx.api();
         let manager = cx.customer_manager();
 
         cx.spawn_in(window, async move |this, cx| {
-            let result = list_customers(&api, &query, include_inactive).await;
-            if let Ok(ref list) = result {
-                manager.sync_from_list(list);
-            }
+            let result = list_customers(&api, "", true).await;
             let _ = this.update_in(cx, |page, _window, cx| {
                 if page.request_seq != seq {
                     return;
                 }
                 page.loading = false;
                 match result {
-                    Ok(list) => {
-                        page.customers = list;
-                        page.error = None;
-                        page.list_anim_at = Some(cx.background_executor().now());
+                    Ok(all) => {
+                        manager.set_customers(all, true);
+                        page.sync_visible_customers(cx);
                     }
                     Err(err) => {
                         page.error = Some(err);
+                        cx.notify();
                     }
                 }
-                cx.notify();
             });
         })
         .detach();
     }
 
-    fn schedule_debounced_fetch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let timer = cx.background_executor().timer(Duration::from_millis(220));
-        let task = cx.spawn_in(window, async move |this, cx| {
-            timer.await;
-            let _ = this.update_in(cx, |page, window, cx| {
-                page.fetch_customers(window, cx);
-            });
-        });
-        self.debounce_task = Some(task);
-    }
-
     pub(super) fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.debounce_task = None;
         if let Some(search) = self.search_input.clone() {
             search.update(cx, |state, cx| {
                 state.set_value("", window, cx);
             });
         }
-        self.fetch_customers(window, cx);
+        self.sync_visible_customers(cx);
     }
 }
 
-impl AsyncPage for ClientesPage {
-    type Data = Vec<Customer>;
-    type Error = String;
-
-    fn load(_params: RouteParams, cx: &mut App) -> Task<Result<Self::Data, Self::Error>> {
-        let api = cx.api();
+impl Page for ClientesPage {
+    fn new(cx: &mut Context<Self>) -> Self {
         let manager = cx.customer_manager();
-        cx.spawn(async move |_| {
-            let result = list_customers(&api, "", false).await;
-            if let Ok(ref list) = result {
-                manager.sync_from_list(list);
-            }
-            result
-        })
-    }
-
-    fn new(customers: Self::Data, cx: &mut Context<Self>) -> Self {
+        let has_loaded = manager.has_all_loaded();
+        let customers = if has_loaded {
+            manager.list("", false)
+        } else {
+            Vec::new()
+        };
         Self {
             customers,
-            loading: false,
+            loading: !has_loaded,
             error: None,
             include_inactive: false,
             request_seq: 0,
             list_anim_at: Some(cx.background_executor().now()),
             search_input: None,
             _search_subscriptions: Vec::new(),
-            debounce_task: None,
             form_open: None,
         }
     }
@@ -134,32 +121,31 @@ impl AsyncPage for ClientesPage {
     }
 
     fn on_mount(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.search_input.is_some() {
-            return;
+        let should_fetch = self.search_input.is_none() && !cx.customer_manager().has_all_loaded();
+        if self.search_input.is_none() {
+            let search_input = cx.new(|cx| {
+                InputState::new(window, cx).placeholder("Buscar por nombre, teléfono o dirección...")
+            });
+            let sub = cx.subscribe_in(
+                &search_input,
+                window,
+                |this, _, event: &InputEvent, _, cx| match event {
+                    InputEvent::Change | InputEvent::PressEnter { .. } => {
+                        this.sync_visible_customers(cx);
+                    }
+                    InputEvent::Focus | InputEvent::Blur => {
+                        cx.notify();
+                    }
+                },
+            );
+
+            self.search_input = Some(search_input);
+            self._search_subscriptions.push(sub);
         }
 
-        let search_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Buscar por nombre, teléfono o dirección...")
-        });
-        let sub = cx.subscribe_in(
-            &search_input,
-            window,
-            |this, _, event: &InputEvent, window, cx| match event {
-                InputEvent::Change => {
-                    this.schedule_debounced_fetch(window, cx);
-                }
-                InputEvent::PressEnter { .. } => {
-                    this.debounce_task = None;
-                    this.fetch_customers(window, cx);
-                }
-                InputEvent::Focus | InputEvent::Blur => {
-                    cx.notify();
-                }
-            },
-        );
-
-        self.search_input = Some(search_input);
-        self._search_subscriptions.push(sub);
+        if should_fetch {
+            self.refresh_from_backend(window, cx);
+        }
     }
 
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

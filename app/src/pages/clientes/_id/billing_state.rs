@@ -4,15 +4,17 @@ use gpui_pages::prelude::*;
 
 use crate::api::ApiExt;
 use crate::api::billing::{
-    CreatePurchasePayload, GenerateInvoicePayload, PayPurchasePayload, RecordPaymentPayload,
-    add_days_iso, create_customer_purchase, delete_customer_purchase, download_invoice_pdf,
-    generate_customer_invoice, list_customer_invoices, list_customer_purchases,
-    open_pdf_for_print, parse_positive_money, pay_customer_purchase, record_invoice_payment,
-    save_pdf_to_downloads, today_iso_date, toggle_purchase_delivered,
+    CreatePurchasePayload, PayPurchasePayload, RecordPaymentPayload, create_customer_purchase,
+    delete_customer_purchase, download_invoice_pdf, list_customer_invoices,
+    list_customer_purchases, open_pdf_for_print, parse_positive_money, pay_customer_purchase,
+    record_invoice_payment, save_pdf_to_downloads, today_iso_date, toggle_purchase_delivered,
 };
 use crate::api::customers::get_customer;
 use crate::api::products::list_products;
-use crate::state::{CachedCustomerDetail, CustomerManagerExt};
+use crate::state::{
+    CachedCustomerDetail, CustomerManagerExt, InvoiceManagerExt as _, NotificationExt as _,
+    NotificationType, ProductManagerExt,
+};
 
 use super::tabs::CustomerTab;
 
@@ -24,18 +26,6 @@ pub(super) struct NewPurchaseForm {
     pub(super) note_input: Entity<InputState>,
     pub(super) _subscriptions: Vec<gpui::Subscription>,
     pub(super) saving: bool,
-    pub(super) error: Option<String>,
-}
-
-pub(super) struct GenerateInvoiceForm {
-    pub(super) issue_date_input: Entity<InputState>,
-    pub(super) due_date_input: Entity<InputState>,
-    pub(super) shipping_input: Entity<InputState>,
-    pub(super) discount_input: Entity<InputState>,
-    pub(super) notes_input: Entity<InputState>,
-    pub(super) _subscriptions: Vec<gpui::Subscription>,
-    pub(super) saving: bool,
-    pub(super) error: Option<String>,
 }
 
 pub(super) struct RecordPaymentForm {
@@ -47,7 +37,6 @@ pub(super) struct RecordPaymentForm {
     pub(super) notes_input: Entity<InputState>,
     pub(super) _subscriptions: Vec<gpui::Subscription>,
     pub(super) saving: bool,
-    pub(super) error: Option<String>,
 }
 
 pub(super) struct PurchasePaymentForm {
@@ -61,7 +50,6 @@ pub(super) struct PurchasePaymentForm {
     pub(super) notes_input: Entity<InputState>,
     pub(super) _subscriptions: Vec<gpui::Subscription>,
     pub(super) saving: bool,
-    pub(super) error: Option<String>,
 }
 
 fn opt_trimmed(input: &Entity<InputState>, cx: &App) -> Option<String> {
@@ -97,12 +85,18 @@ impl super::CustomerDetailPage {
             return;
         }
         self.active_tab = tab;
-        self.toast = None;
         cx.notify();
     }
 
     pub(super) fn fetch_billing_data(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.customer_id.clone();
+        if id.is_empty() {
+            return;
+        }
+        if self.customer.is_none() {
+            self.customer_loading = true;
+            self.customer_error = None;
+        }
         self.billing_loading = true;
         cx.notify();
 
@@ -118,6 +112,7 @@ impl super::CustomerDetailPage {
 
             let _ = this.update_in(cx, |page, _window, cx| {
                 page.billing_loading = false;
+                page.customer_loading = false;
                 if let Ok(p) = p_res {
                     page.purchases = p.purchases;
                     page.purchase_summary = p.summary;
@@ -126,16 +121,32 @@ impl super::CustomerDetailPage {
                     page.invoices = i.invoices;
                     page.invoices_summary = i.summary;
                 }
-                if let Ok(c) = c_res {
-                    page.customer = c;
+                match c_res {
+                    Ok(c) => {
+                        page.customer = Some(c);
+                        page.customer_error = None;
+                    }
+                    Err(err) => {
+                        if page.customer.is_none() {
+                            page.customer_error = Some(err);
+                        } else {
+                            cx.send_notification(
+                                NotificationType::Error,
+                                "No se pudo actualizar el cliente",
+                                err,
+                            );
+                        }
+                    }
                 }
-                manager.put_detail(CachedCustomerDetail {
-                    customer: page.customer.clone(),
-                    purchases: page.purchases.clone(),
-                    purchase_summary: page.purchase_summary.clone(),
-                    invoices: page.invoices.clone(),
-                    invoices_summary: page.invoices_summary.clone(),
-                });
+                if let Some(ref customer) = page.customer {
+                    manager.put_detail(CachedCustomerDetail {
+                        customer: customer.clone(),
+                        purchases: page.purchases.clone(),
+                        purchase_summary: page.purchase_summary.clone(),
+                        invoices: page.invoices.clone(),
+                        invoices_summary: page.invoices_summary.clone(),
+                    });
+                }
                 cx.notify();
             });
         })
@@ -166,37 +177,32 @@ impl super::CustomerDetailPage {
             note_input,
             _subscriptions: subs,
             saving: false,
-            error: None,
         });
 
-        if self.catalog_products.is_empty() {
-            if let Some(cached_catalog) = cx.customer_manager().catalog_products()
-                && !cached_catalog.is_empty()
-            {
-                self.catalog_products = cached_catalog;
-            } else {
-                self.catalog_loading = true;
-                let api = cx.api();
-                let manager = cx.customer_manager();
-                cx.spawn_in(window, async move |this, cx| {
-                    let res = list_products(&api, "").await;
-                    let _ = this.update_in(cx, |page, _window, cx| {
-                        page.catalog_loading = false;
-                        if let Ok(products) = res {
-                            manager.set_catalog_products(products.clone());
-                            page.catalog_products = products;
-                            if let Some(form) = page.purchase_form.as_mut()
-                                && let Some(selected_id) = form.selected_product_id.as_deref()
-                                && !page.catalog_products.iter().any(|p| p.id == selected_id)
-                            {
-                                form.selected_product_id = None;
-                            }
+        if let Some(cached_catalog) = cx.product_manager().active_products() {
+            self.catalog_products = cached_catalog;
+        } else {
+            self.catalog_loading = true;
+            let api = cx.api();
+            let product_manager = cx.product_manager();
+            cx.spawn_in(window, async move |this, cx| {
+                let res = list_products(&api, "").await;
+                let _ = this.update_in(cx, |page, _window, cx| {
+                    page.catalog_loading = false;
+                    if let Ok(products) = res {
+                        product_manager.set_products(products.clone(), false);
+                        page.catalog_products = products;
+                        if let Some(form) = page.purchase_form.as_mut()
+                            && let Some(selected_id) = form.selected_product_id.as_deref()
+                            && !page.catalog_products.iter().any(|p| p.id == selected_id)
+                        {
+                            form.selected_product_id = None;
                         }
-                        cx.notify();
-                    });
-                })
-                .detach();
-            }
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
         }
         cx.notify();
     }
@@ -221,7 +227,6 @@ impl super::CustomerDetailPage {
         };
         form.selected_product_id = Some(product_id);
         form.dropdown_open = false;
-        form.error = None;
         cx.notify();
     }
 
@@ -236,10 +241,11 @@ impl super::CustomerDetailPage {
     pub(super) fn submit_purchase(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let customer_id = self.customer_id.clone();
         if self.catalog_products.is_empty() {
-            if let Some(f) = self.purchase_form.as_mut() {
-                f.error = Some("No hay productos disponibles en el catálogo".into());
-                cx.notify();
-            }
+            cx.send_notification(
+                NotificationType::Error,
+                "Catálogo vacío",
+                "No hay productos disponibles en el catálogo",
+            );
             return;
         }
 
@@ -256,33 +262,37 @@ impl super::CustomerDetailPage {
             .and_then(|pid| self.catalog_products.iter().find(|p| p.id == pid))
             .cloned()
         else {
-            if let Some(f) = self.purchase_form.as_mut() {
-                f.error = Some("Selecciona un producto de la lista".into());
-                cx.notify();
-            }
+            cx.send_notification(
+                NotificationType::Error,
+                "Producto requerido",
+                "Selecciona un producto de la lista",
+            );
             return;
         };
 
         let qty: i32 = match form.qty_input.read(cx).value().trim().parse::<i32>() {
             Ok(v) if v >= 1 => v,
             _ => {
-                if let Some(f) = self.purchase_form.as_mut() {
-                    f.error = Some("La cantidad debe ser un entero mayor o igual a 1".into());
-                    cx.notify();
-                }
+                cx.send_notification(
+                    NotificationType::Error,
+                    "Cantidad inválida",
+                    "La cantidad debe ser un entero mayor o igual a 1",
+                );
                 return;
             }
         };
 
         let purchased_at = form.date_input.read(cx).value().trim().to_string();
         if purchased_at.len() != 10 {
-            if let Some(f) = self.purchase_form.as_mut() {
-                f.error = Some("La fecha debe tener formato YYYY-MM-DD".into());
-                cx.notify();
-            }
+            cx.send_notification(
+                NotificationType::Error,
+                "Fecha inválida",
+                "La fecha debe tener formato YYYY-MM-DD",
+            );
             return;
         }
 
+        let product_name = product.name.clone();
         let payload = CreatePurchasePayload {
             product_id: Some(product.id.clone()),
             description: product.name.clone(),
@@ -296,23 +306,33 @@ impl super::CustomerDetailPage {
 
         if let Some(f) = self.purchase_form.as_mut() {
             f.saving = true;
-            f.error = None;
         }
         cx.notify();
 
         let api = cx.api();
+        let invoice_manager = cx.invoice_manager();
         cx.spawn_in(window, async move |this, cx| {
             let result = create_customer_purchase(&api, &customer_id, &payload).await;
             let _ = this.update_in(cx, |page, window, cx| match result {
                 Ok(_) => {
+                    invoice_manager.invalidate();
                     page.purchase_form = None;
+                    cx.send_notification(
+                        NotificationType::Success,
+                        "Compra agregada",
+                        format!("{qty} × {product_name}"),
+                    );
                     page.fetch_billing_data(window, cx);
                 }
                 Err(err) => {
                     if let Some(f) = page.purchase_form.as_mut() {
                         f.saving = false;
-                        f.error = Some(err);
                     }
+                    cx.send_notification(
+                        NotificationType::Error,
+                        "No se pudo registrar la compra",
+                        err,
+                    );
                     cx.notify();
                 }
             });
@@ -329,14 +349,26 @@ impl super::CustomerDetailPage {
         let customer_id = self.customer_id.clone();
         let pid = purchase_id.to_string();
         let api = cx.api();
+        let invoice_manager = cx.invoice_manager();
 
         cx.spawn_in(window, async move |this, cx| {
             let result = delete_customer_purchase(&api, &customer_id, &pid).await;
             let _ = this.update_in(cx, |page, window, cx| match result {
-                Ok(()) => page.fetch_billing_data(window, cx),
+                Ok(()) => {
+                    invoice_manager.invalidate();
+                    cx.send_notification(
+                        NotificationType::Success,
+                        "Compra eliminada",
+                        "El producto fue removido del cliente",
+                    );
+                    page.fetch_billing_data(window, cx);
+                }
                 Err(err) => {
-                    page.toast = Some(err);
-                    cx.notify();
+                    cx.send_notification(
+                        NotificationType::Error,
+                        "No se pudo eliminar la compra",
+                        err,
+                    );
                 }
             });
         })
@@ -352,24 +384,32 @@ impl super::CustomerDetailPage {
     ) {
         let customer_id = self.customer_id.clone();
         let pid = purchase_id.to_string();
-        self.toast = None;
-        cx.notify();
 
         let api = cx.api();
         cx.spawn_in(window, async move |this, cx| {
             let result = toggle_purchase_delivered(&api, &customer_id, &pid, next_delivered).await;
             let _ = this.update_in(cx, |page, window, cx| match result {
                 Ok(updated) => {
-                    page.toast = Some(if updated.is_delivered {
-                        format!("{} marcado como entregado", updated.description)
+                    let (title, desc) = if updated.is_delivered {
+                        (
+                            "Entrega confirmada",
+                            format!("{} marcado como entregado", updated.description),
+                        )
                     } else {
-                        format!("{} marcado pendiente de entrega", updated.description)
-                    });
+                        (
+                            "Entrega pendiente",
+                            format!("{} marcado pendiente de entrega", updated.description),
+                        )
+                    };
+                    cx.send_notification(NotificationType::Success, title, desc);
                     page.fetch_billing_data(window, cx);
                 }
                 Err(err) => {
-                    page.toast = Some(err);
-                    cx.notify();
+                    cx.send_notification(
+                        NotificationType::Error,
+                        "No se pudo actualizar la entrega",
+                        err,
+                    );
                 }
             });
         })
@@ -391,20 +431,27 @@ impl super::CustomerDetailPage {
             reference: None,
             notes: None,
         };
-        self.toast = None;
-        cx.notify();
 
         let api = cx.api();
+        let invoice_manager = cx.invoice_manager();
         cx.spawn_in(window, async move |this, cx| {
             let result = pay_customer_purchase(&api, &customer_id, &pid, &payload).await;
             let _ = this.update_in(cx, |page, window, cx| match result {
                 Ok(updated) => {
-                    page.toast = Some(format!("{} marcado como pagado", updated.description));
+                    invoice_manager.invalidate();
+                    cx.send_notification(
+                        NotificationType::Success,
+                        "Compra pagada",
+                        format!("{} marcado como pagado", updated.description),
+                    );
                     page.fetch_billing_data(window, cx);
                 }
                 Err(err) => {
-                    page.toast = Some(err);
-                    cx.notify();
+                    cx.send_notification(
+                        NotificationType::Error,
+                        "No se pudo registrar el pago",
+                        err,
+                    );
                 }
             });
         })
@@ -437,7 +484,6 @@ impl super::CustomerDetailPage {
             notes_input,
             _subscriptions: subs,
             saving: false,
-            error: None,
         });
         cx.notify();
     }
@@ -480,17 +526,15 @@ impl super::CustomerDetailPage {
         ) {
             Ok(v) if v.parse::<f64>().unwrap_or(0.0) > 0.0 => v,
             Ok(_) => {
-                if let Some(f) = self.purchase_payment_form.as_mut() {
-                    f.error = Some("El abono debe ser mayor a 0".into());
-                    cx.notify();
-                }
+                cx.send_notification(
+                    NotificationType::Error,
+                    "Monto inválido",
+                    "El abono debe ser mayor a 0",
+                );
                 return;
             }
             Err(msg) => {
-                if let Some(f) = self.purchase_payment_form.as_mut() {
-                    f.error = Some(msg);
-                    cx.notify();
-                }
+                cx.send_notification(NotificationType::Error, "Monto inválido", msg);
                 return;
             }
         };
@@ -506,156 +550,40 @@ impl super::CustomerDetailPage {
 
         if let Some(f) = self.purchase_payment_form.as_mut() {
             f.saving = true;
-            f.error = None;
         }
         cx.notify();
 
         let api = cx.api();
+        let invoice_manager = cx.invoice_manager();
         cx.spawn_in(window, async move |this, cx| {
             let result = pay_customer_purchase(&api, &customer_id, &purchase_id, &payload).await;
             let _ = this.update_in(cx, |page, window, cx| match result {
                 Ok(updated) => {
+                    invoice_manager.invalidate();
                     page.purchase_payment_form = None;
-                    page.toast = Some(if updated.payment_status == "paid" {
-                        format!("{} liquidado en su totalidad", updated.description)
+                    let (title, desc) = if updated.payment_status == "paid" {
+                        (
+                            "Compra pagada",
+                            format!("{} liquidado en su totalidad", updated.description),
+                        )
                     } else {
-                        format!("Abono registrado en {}", updated.description)
-                    });
+                        (
+                            "Abono registrado",
+                            format!("Abono registrado en {}", updated.description),
+                        )
+                    };
+                    cx.send_notification(NotificationType::Success, title, desc);
                     page.fetch_billing_data(window, cx);
                 }
                 Err(err) => {
                     if let Some(f) = page.purchase_payment_form.as_mut() {
                         f.saving = false;
-                        f.error = Some(err);
                     }
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-    }
-
-    pub(super) fn open_generate_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let today = today_iso_date();
-        let due = add_days_iso(&today, 7);
-        let default_shipping = self.customer.default_shipping.clone();
-
-        let issue_date_input = cx.new(|cx| InputState::new(window, cx).default_value(today));
-        let due_date_input = cx.new(|cx| InputState::new(window, cx).default_value(due));
-        let shipping_input =
-            cx.new(|cx| InputState::new(window, cx).default_value(default_shipping));
-        let discount_input = cx.new(|cx| InputState::new(window, cx).default_value("0.00"));
-        let notes_input = cx.new(|cx| InputState::new(window, cx));
-
-        let subs = subscribe_focus_list(
-            &[
-                &issue_date_input,
-                &due_date_input,
-                &shipping_input,
-                &discount_input,
-                &notes_input,
-            ],
-            window,
-            cx,
-        );
-
-        self.generate_form = Some(GenerateInvoiceForm {
-            issue_date_input,
-            due_date_input,
-            shipping_input,
-            discount_input,
-            notes_input,
-            _subscriptions: subs,
-            saving: false,
-            error: None,
-        });
-        cx.notify();
-    }
-
-    pub(super) fn close_generate_form(&mut self, cx: &mut Context<Self>) {
-        if self.generate_form.as_ref().is_some_and(|f| f.saving) {
-            return;
-        }
-        self.generate_form = None;
-        cx.notify();
-    }
-
-    pub(super) fn submit_generate_invoice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let customer_id = self.customer_id.clone();
-        let Some(form) = self.generate_form.as_ref() else {
-            return;
-        };
-        if form.saving {
-            return;
-        }
-
-        let issue_date = form.issue_date_input.read(cx).value().trim().to_string();
-        let due_date = form.due_date_input.read(cx).value().trim().to_string();
-        if issue_date.len() != 10 || due_date.len() != 10 {
-            if let Some(f) = self.generate_form.as_mut() {
-                f.error = Some("Las fechas deben tener formato YYYY-MM-DD".into());
-                cx.notify();
-            }
-            return;
-        }
-
-        let shipping_cost = match parse_positive_money(
-            form.shipping_input.read(cx).value().as_ref(),
-            "El envío",
-        ) {
-            Ok(v) => v,
-            Err(msg) => {
-                if let Some(f) = self.generate_form.as_mut() {
-                    f.error = Some(msg);
-                    cx.notify();
-                }
-                return;
-            }
-        };
-
-        let discount = match parse_positive_money(
-            form.discount_input.read(cx).value().as_ref(),
-            "El descuento",
-        ) {
-            Ok(v) => v,
-            Err(msg) => {
-                if let Some(f) = self.generate_form.as_mut() {
-                    f.error = Some(msg);
-                    cx.notify();
-                }
-                return;
-            }
-        };
-
-        let payload = GenerateInvoicePayload {
-            issue_date,
-            due_date,
-            shipping_cost,
-            discount,
-            notes: opt_trimmed(&form.notes_input, cx),
-        };
-
-        if let Some(f) = self.generate_form.as_mut() {
-            f.saving = true;
-            f.error = None;
-        }
-        cx.notify();
-
-        let api = cx.api();
-        cx.spawn_in(window, async move |this, cx| {
-            let result = generate_customer_invoice(&api, &customer_id, &payload).await;
-            let _ = this.update_in(cx, |page, window, cx| match result {
-                Ok(inv) => {
-                    page.generate_form = None;
-                    page.active_tab = CustomerTab::Facturas;
-                    page.toast = Some(format!("Factura #{} generada", inv.invoice_number));
-                    page.fetch_billing_data(window, cx);
-                }
-                Err(err) => {
-                    if let Some(f) = page.generate_form.as_mut() {
-                        f.saving = false;
-                        f.error = Some(err);
-                    }
+                    cx.send_notification(
+                        NotificationType::Error,
+                        "No se pudo registrar el abono",
+                        err,
+                    );
                     cx.notify();
                 }
             });
@@ -686,7 +614,6 @@ impl super::CustomerDetailPage {
             notes_input,
             _subscriptions: subs,
             saving: false,
-            error: None,
         });
         cx.notify();
     }
@@ -721,17 +648,15 @@ impl super::CustomerDetailPage {
         ) {
             Ok(v) if v.parse::<f64>().unwrap_or(0.0) > 0.0 => v,
             Ok(_) => {
-                if let Some(f) = self.payment_form.as_mut() {
-                    f.error = Some("El abono debe ser mayor a 0".into());
-                    cx.notify();
-                }
+                cx.send_notification(
+                    NotificationType::Error,
+                    "Monto inválido",
+                    "El abono debe ser mayor a 0",
+                );
                 return;
             }
             Err(msg) => {
-                if let Some(f) = self.payment_form.as_mut() {
-                    f.error = Some(msg);
-                    cx.notify();
-                }
+                cx.send_notification(NotificationType::Error, "Monto inválido", msg);
                 return;
             }
         };
@@ -746,24 +671,33 @@ impl super::CustomerDetailPage {
 
         if let Some(f) = self.payment_form.as_mut() {
             f.saving = true;
-            f.error = None;
         }
         cx.notify();
 
         let api = cx.api();
+        let invoice_manager = cx.invoice_manager();
         cx.spawn_in(window, async move |this, cx| {
             let result = record_invoice_payment(&api, &customer_id, &invoice_id, &payload).await;
             let _ = this.update_in(cx, |page, window, cx| match result {
                 Ok(inv) => {
+                    invoice_manager.update_invoice(&inv);
                     page.payment_form = None;
-                    page.toast = Some(format!("Abono registrado en Factura #{}", inv.invoice_number));
+                    cx.send_notification(
+                        NotificationType::Success,
+                        "Abono registrado",
+                        format!("Abono aplicado a Factura #{}", inv.invoice_number),
+                    );
                     page.fetch_billing_data(window, cx);
                 }
                 Err(err) => {
                     if let Some(f) = page.payment_form.as_mut() {
                         f.saving = false;
-                        f.error = Some(err);
                     }
+                    cx.send_notification(
+                        NotificationType::Error,
+                        "No se pudo registrar el abono",
+                        err,
+                    );
                     cx.notify();
                 }
             });
@@ -785,7 +719,6 @@ impl super::CustomerDetailPage {
         }
 
         self.pdf_busy_id = Some(invoice_id.clone());
-        self.toast = None;
         cx.notify();
 
         let api = cx.api();
@@ -806,8 +739,21 @@ impl super::CustomerDetailPage {
             let _ = this.update_in(cx, |page, _window, cx| {
                 page.pdf_busy_id = None;
                 match outcome {
-                    Ok(msg) => page.toast = Some(msg),
-                    Err(err) => page.toast = Some(err),
+                    Ok(msg) => {
+                        let title = if print {
+                            "Factura lista para imprimir"
+                        } else {
+                            "PDF descargado"
+                        };
+                        cx.send_notification(NotificationType::Success, title, msg);
+                    }
+                    Err(err) => {
+                        cx.send_notification(
+                            NotificationType::Error,
+                            "Error al generar PDF",
+                            err,
+                        );
+                    }
                 }
                 cx.notify();
             });

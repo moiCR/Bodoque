@@ -91,9 +91,19 @@ fn main() {
                 if let Ok(res) = api.get("/auth/me").await {
                     if res.status().as_u16() == 401 {
                         cx.update(|cx| {
-                            use crate::state::CustomerManagerExt as _;
+                            use crate::state::{
+                                CustomerManagerExt as _, InvoiceManagerExt as _,
+                                NotificationExt as _, NotificationType, ProductManagerExt as _,
+                            };
                             cx.logout();
                             cx.customer_manager().clear();
+                            cx.invoice_manager().clear();
+                            cx.product_manager().clear();
+                            cx.send_notification(
+                                NotificationType::Warning,
+                                "Sesión expirada",
+                                "Vuelve a iniciar sesión para continuar",
+                            );
                             manager.update(cx, |m, cx| {
                                 let _ = m.replace("/login", cx);
                             });

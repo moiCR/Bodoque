@@ -4,34 +4,28 @@ use gpui_kit::base::{Transition, transition};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _};
 use gpui_kit::{
-    AnyElement, Focusable as _, InteractiveElement, MouseButton, StatefulInteractiveElement as _,
-    black, px, svg, white,
+    AnyElement, Focusable as _, InteractiveElement, MouseButton, StatefulInteractiveElement as _, px,
+    svg,
 };
 use gpui_pages::prelude::*;
 
 use crate::components::field::FIELD_RADIUS;
+use crate::components::icon_button::IconButton;
+use crate::components::tooltip::action_tooltip;
 use crate::ui::UiExt;
 
 use super::ClientesPage;
 
 pub(super) fn render_header(page: &ClientesPage, cx: &mut Context<ClientesPage>) -> AnyElement {
-    let (is_dark, title_fg, muted_fg, primary, primary_fg, primary_border, primary_hover) = {
+    let (title_fg, muted_fg) = {
         let theme = cx.theme();
-        let ui = cx.ui();
-        let mode = theme.mode;
-        let is_dark = mode.is_dark();
         (
-            is_dark,
-            if is_dark {
+            if theme.mode.is_dark() {
                 theme.primary_foreground
             } else {
                 theme.foreground
             },
             theme.muted_foreground,
-            theme.primary,
-            theme.primary_foreground,
-            ui.primary_border(mode),
-            theme.primary_hover,
         )
     };
 
@@ -68,38 +62,15 @@ pub(super) fn render_header(page: &ClientesPage, cx: &mut Context<ClientesPage>)
                 .child(div().text_xs().text_color(muted_fg).child(count_text)),
         )
         .child(
-            div()
-                .id("clientes-new-btn")
-                .h(px(40.))
-                .px(px(14.))
-                .rounded(px(12.))
-                .bg(primary)
-                .when_some(primary_border, |el, color| {
-                    el.border_1()
-                        .border_color(color.opacity(if is_dark { 0.45 } else { 0.20 }))
-                })
-                .hover(move |s| s.bg(primary_hover))
-                .cursor_pointer()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(7.))
+            IconButton::new("clientes-new-btn", "icons/plus.svg")
+                .primary()
+                .size(px(40.))
+                .icon_size(px(17.))
+                .pill()
+                .tooltip("Nuevo cliente")
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.open_create_form(window, cx);
-                }))
-                .child(
-                    svg()
-                        .path("icons/plus.svg")
-                        .size(px(15.))
-                        .text_color(primary_fg),
-                )
-                .child(
-                    div()
-                        .text_sm()
-                        .font_medium()
-                        .text_color(primary_fg)
-                        .child("Nuevo cliente"),
-                ),
+                })),
         )
         .into_any_element()
 }
@@ -126,11 +97,6 @@ pub(super) fn render_controls(
         )
     };
 
-    let hover_bg = if is_dark {
-        white().opacity(0.05)
-    } else {
-        black().opacity(0.03)
-    };
     let card_bg = surface.opacity(if is_dark { 0.42 } else { 0.85 });
     let card_hover_bg = surface.opacity(if is_dark { 0.72 } else { 1.0 });
     let card_border = border.opacity(if is_dark { 0.72 } else { 0.85 });
@@ -192,24 +158,15 @@ pub(super) fn render_controls(
             )
             .when(has_query, |el| {
                 el.child(
-                    div()
-                        .id("clientes-search-clear")
+                    IconButton::new("clientes-search-clear", "icons/close.svg")
+                        .ghost()
                         .size(px(26.))
+                        .icon_size(px(13.))
                         .rounded(px(8.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(hover_bg))
+                        .tooltip("Limpiar búsqueda")
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.clear_search(window, cx);
-                        }))
-                        .child(
-                            svg()
-                                .path("icons/close.svg")
-                                .size(px(13.))
-                                .text_color(muted_fg),
-                        ),
+                        })),
                 )
             })
             .into_any_element()
@@ -233,6 +190,11 @@ pub(super) fn render_controls(
         if is_dark { accent } else { primary }
     } else {
         muted_fg
+    };
+    let inactive_tooltip = if page.include_inactive {
+        "Ocultar clientes inactivos"
+    } else {
+        "Mostrar clientes inactivos"
     };
 
     div()
@@ -259,11 +221,29 @@ pub(super) fn render_controls(
                 .text_xs()
                 .font_medium()
                 .text_color(filter_fg)
-                .on_click(cx.listener(|this, _, window, cx| {
+                .tooltip(move |_, cx| action_tooltip(inactive_tooltip, cx))
+                .on_click(cx.listener(|this, _, _, cx| {
                     this.include_inactive = !this.include_inactive;
-                    this.fetch_customers(window, cx);
+                    this.sync_visible_customers(cx);
                 }))
                 .child("Inactivos"),
+        )
+        .child(
+            IconButton::new("clientes-refresh-btn", "icons/rotate-ccw.svg")
+                .secondary()
+                .size(px(46.))
+                .icon_size(px(16.))
+                .rounded(px(FIELD_RADIUS))
+                .active(page.loading)
+                .disabled(page.loading)
+                .tooltip(if page.loading {
+                    "Actualizando clientes..."
+                } else {
+                    "Actualizar clientes"
+                })
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.refresh_from_backend(window, cx);
+                })),
         )
         .into_any_element()
 }

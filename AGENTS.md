@@ -30,8 +30,14 @@
   - UI timers use `cx.background_executor().timer(duration).await`.
   - Network requests go through `crate::api::ApiClient` on its shared Tokio runtime; never block the UI thread synchronously.
 - **State & Caching**:
-  - Reuse global `CustomerManager` (`app/src/state/`) for in-memory customer detail and catalog caching to avoid redundant backend/DB queries; sync on mutations and clear on logout.
-  - Use `gpui-pages` `AsyncPage` with `loading.rs` / `error.rs` for route-level data loading.
+  - Reuse global `CustomerManager` and `ProductManager` (`app/src/state/`) for in-memory customer list/detail and product catalog caching to avoid redundant backend/DB queries; sync on mutations and clear on logout.
+  - Use synchronous `gpui-pages` `Page` with in-memory caching and inline `Skeleton` placeholders (`on_mount` background fetch on cache miss) so route navigation is instantaneous (`0 ms`) without intermediate `AsyncPage` loading screens.
+  - Communicate caching, query-count, and state-design trade-offs to the user before implementing new pages or features (wait for confirmation before coding).
+
+## Modularity & Forms
+
+- Keep pages modular with sibling `.rs` files by responsibility (`mod.rs`, `state.rs`, `view.rs`, `modal.rs`, `card.rs`, etc.). Do NOT create subdirectories inside a `gpui-pages` route folder so codegen does not emit unwanted extra routes.
+- Forms that reference catalog records (e.g., purchases referencing products) must use a database-backed `Select` picker and block creation when the catalog is empty rather than falling back to freeform manual entry.
 
 ## Design System & Components
 

@@ -1,26 +1,34 @@
 use std::time::Instant;
 
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, TitleBar};
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{linear_color_stop, linear_gradient, px};
 use gpui_pages::prelude::*;
 
 use crate::auth::AuthExt;
 use crate::components::dock::render_dock;
+use crate::components::titlebar::AppTitlebar;
+use crate::components::toaster::render_toaster;
+use crate::state::NotificationExt as _;
 
 pub(crate) struct RootLayout {
     child: AnyView,
     was_authed: bool,
     dock_epoch: u64,
     dock_entered_at: Option<Instant>,
+    _notifications_subscription: Option<gpui::Subscription>,
 }
 
 impl PageLayout for RootLayout {
-    fn new(child: AnyView, _: &mut Context<Self>) -> Self {
+    fn new(child: AnyView, cx: &mut Context<Self>) -> Self {
+        let _notifications_subscription = cx
+            .notification_center()
+            .map(|center| cx.observe(&center, |_, _, cx| cx.notify()));
         Self {
             child,
             was_authed: false,
             dock_epoch: 0,
             dock_entered_at: None,
+            _notifications_subscription,
         }
     }
 
@@ -51,18 +59,9 @@ impl PageLayout for RootLayout {
         let theme = cx.theme();
         let bg = theme.background;
         let fg = theme.foreground;
-        let muted_fg = theme.muted_foreground;
         let font_family = theme.font_family.clone();
 
-        let title_el = div()
-            .flex()
-            .items_center()
-            .text_xs()
-            .font_medium()
-            .text_color(muted_fg)
-            .child(title);
-
-        let title_bar = TitleBar::new().bg(bg).border_b_0().child(title_el);
+        let title_bar = AppTitlebar::new(title);
 
         let body = if authed {
             let dock = render_dock(
@@ -105,8 +104,15 @@ impl PageLayout for RootLayout {
             div().flex_1().min_h_0().child(self.child.clone())
         };
 
+        let toasts = cx
+            .notification_center()
+            .map(|center| center.read(cx).items().to_vec())
+            .unwrap_or_default();
+        let toaster = render_toaster(&toasts, cx);
+
         div()
             .size_full()
+            .relative()
             .font_family(font_family)
             .bg(bg)
             .text_color(fg)
@@ -114,5 +120,6 @@ impl PageLayout for RootLayout {
             .flex_col()
             .child(title_bar)
             .child(body)
+            .children(toaster)
     }
 }

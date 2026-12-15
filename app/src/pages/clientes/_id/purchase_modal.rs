@@ -19,7 +19,7 @@ pub(super) fn render_purchase_modal(
 ) -> Option<AnyElement> {
     let form = page.purchase_form.as_ref()?;
 
-    let (is_dark, title_fg, muted, muted_fg, border, primary, accent, danger) = {
+    let (is_dark, title_fg, muted, muted_fg, border, primary, accent) = {
         let theme = cx.theme();
         let is_dark = theme.mode.is_dark();
         (
@@ -34,7 +34,6 @@ pub(super) fn render_purchase_modal(
             theme.border,
             theme.primary,
             theme.accent,
-            theme.danger,
         )
     };
     let hover_bg = if is_dark {
@@ -44,7 +43,6 @@ pub(super) fn render_purchase_modal(
     };
 
     let saving = form.saving;
-    let form_error = form.error.clone();
     let selected_pid = form.selected_product_id.clone();
     let dropdown_open = form.dropdown_open;
     let catalog = page.catalog_products.clone();
@@ -421,20 +419,6 @@ pub(super) fn render_purchase_modal(
             )
             .child(note_field)
             .children(total_preview)
-            .when_some(form_error, |el, msg| {
-                el.child(
-                    div()
-                        .rounded(px(FIELD_RADIUS))
-                        .px(px(14.))
-                        .py(px(10.))
-                        .bg(danger.opacity(0.10))
-                        .border_1()
-                        .border_color(danger.opacity(0.28))
-                        .text_xs()
-                        .text_color(danger)
-                        .child(msg),
-                )
-            })
             .into_any_element()
     };
 
@@ -542,7 +526,7 @@ pub(super) fn render_purchase_payment_modal(
 ) -> Option<AnyElement> {
     let form = page.purchase_payment_form.as_ref()?;
 
-    let (is_dark, title_fg, muted, muted_fg, border, primary, accent, danger) = {
+    let (is_dark, title_fg, muted, muted_fg, border, primary, accent) = {
         let theme = cx.theme();
         let is_dark = theme.mode.is_dark();
         (
@@ -557,12 +541,10 @@ pub(super) fn render_purchase_payment_modal(
             theme.border,
             theme.primary,
             theme.accent,
-            theme.danger,
         )
     };
 
     let saving = form.saving;
-    let form_error = form.error.clone();
     let desc = form.description.clone();
     let total_str = format_colones(&form.line_total);
     let remaining_str = format_colones(&form.remaining_amount);
@@ -709,20 +691,6 @@ pub(super) fn render_purchase_payment_modal(
         .child(amount_field)
         .child(reference_field)
         .child(notes_field)
-        .when_some(form_error, |el, msg| {
-            el.child(
-                div()
-                    .rounded(px(FIELD_RADIUS))
-                    .px(px(14.))
-                    .py(px(10.))
-                    .bg(danger.opacity(0.10))
-                    .border_1()
-                    .border_color(danger.opacity(0.28))
-                    .text_xs()
-                    .text_color(danger)
-                    .child(msg),
-            )
-        })
         .into_any_element();
 
     Some(modal)

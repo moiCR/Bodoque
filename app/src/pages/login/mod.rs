@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::ApiExt;
 use crate::auth::{AuthExt, AuthUser};
+use crate::state::{NotificationExt as _, NotificationType};
 
 mod view;
 
@@ -29,7 +30,6 @@ pub struct LoginPage {
     pub(super) identifier_input: Option<Entity<InputState>>,
     pub(super) password_input: Option<Entity<InputState>>,
     _subscriptions: Vec<gpui::Subscription>,
-    pub(super) error: Option<String>,
     pub(super) loading: bool,
 }
 
@@ -51,13 +51,15 @@ impl LoginPage {
             .unwrap_or_default();
 
         if identifier.is_empty() || password.is_empty() {
-            self.error = Some("Ingresa tu usuario y contraseña".into());
-            cx.notify();
+            cx.send_notification(
+                NotificationType::Error,
+                "Campos requeridos",
+                "Ingresa tu usuario y contraseña",
+            );
             return;
         }
 
         self.loading = true;
-        self.error = None;
         cx.notify();
 
         let api = cx.api();
@@ -73,11 +75,21 @@ impl LoginPage {
                     match result {
                         Ok(res) if res.is_success() => match res.json::<LoginResponse>() {
                             Ok(login) => {
+                                let welcome = format!("Bienvenido, {}", login.user.display_name());
                                 cx.set_session(login.token, login.user);
+                                cx.send_notification(
+                                    NotificationType::Success,
+                                    "Sesión iniciada",
+                                    welcome,
+                                );
                                 ok = true;
                             }
                             Err(_) => {
-                                page.error = Some("Respuesta inválida del servidor".into());
+                                cx.send_notification(
+                                    NotificationType::Error,
+                                    "Error al iniciar sesión",
+                                    "Respuesta inválida del servidor",
+                                );
                             }
                         },
                         Ok(res) => {
@@ -85,10 +97,18 @@ impl LoginPage {
                                 .json::<ApiErrorResponse>()
                                 .map(|e| e.error)
                                 .unwrap_or_else(|_| "No se pudo iniciar sesión".into());
-                            page.error = Some(msg);
+                            cx.send_notification(
+                                NotificationType::Error,
+                                "Error al iniciar sesión",
+                                msg,
+                            );
                         }
                         Err(err) => {
-                            page.error = Some(format!("Error de conexión: {err}"));
+                            cx.send_notification(
+                                NotificationType::Error,
+                                "Error de conexión",
+                                format!("{err}"),
+                            );
                         }
                     }
                     cx.notify();
@@ -116,7 +136,6 @@ impl Page for LoginPage {
             identifier_input: None,
             password_input: None,
             _subscriptions: Vec::new(),
-            error: None,
             loading: false,
         }
     }

@@ -18,7 +18,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'5f5c2e0ba9fc3ccafbc779e7379e5cea7bc6ad7f3806c23d0bfd625f0459fb82'>;
+  StorageHashBase<'924a16b27ebf543b84f6ecb2f4e9a7bd914594baafaae0ef605fc3c33d20bf9b'>;
 export type ExecutionHash =
   ExecutionHashBase<'a6624485d93c5f9c87a59f5e644c28f20dc5fd3470e9c02bf88eb3c7d0579a6c'>;
 export type ProfileHash =
@@ -350,6 +350,7 @@ export namespace Models {
     id: FieldOutputTypes['public']['BillingPeriod']['id'];
     isClosed: FieldOutputTypes['public']['BillingPeriod']['isClosed'];
     name: FieldOutputTypes['public']['BillingPeriod']['name'];
+    pdfKey: FieldOutputTypes['public']['BillingPeriod']['pdfKey'];
     startDate: FieldOutputTypes['public']['BillingPeriod']['startDate'];
     updatedAt: FieldOutputTypes['public']['BillingPeriod']['updatedAt'];
     invoices: public_Invoice[];
@@ -545,6 +546,12 @@ type ContractBase = Omit<
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
                   readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly pdf_key: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
                   readonly many: false;
                 };
                 readonly start_date: {
@@ -1458,6 +1465,10 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
+              readonly pdfKey: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
               readonly startDate: {
                 readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/date-string@1' };
@@ -1495,6 +1506,7 @@ type ContractBase = Omit<
                 readonly id: { readonly column: 'id' };
                 readonly isClosed: { readonly column: 'is_closed' };
                 readonly name: { readonly column: 'name' };
+                readonly pdfKey: { readonly column: 'pdf_key' };
                 readonly startDate: { readonly column: 'start_date' };
                 readonly updatedAt: { readonly column: 'updated_at' };
               };

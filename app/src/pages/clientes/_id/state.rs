@@ -7,7 +7,7 @@ use crate::api::customers::{
     Customer, SaveCustomerPayload, parse_optional_coords, parse_shipping_amount,
     set_customer_active, update_customer,
 };
-use crate::state::CustomerManagerExt;
+use crate::state::{CustomerManagerExt, NotificationExt as _, NotificationType};
 
 pub(super) struct EditCustomerForm {
     pub(super) name_input: Entity<InputState>,
@@ -20,7 +20,6 @@ pub(super) struct EditCustomerForm {
     pub(super) lng_input: Entity<InputState>,
     pub(super) _subscriptions: Vec<gpui::Subscription>,
     pub(super) saving: bool,
-    pub(super) error: Option<String>,
 }
 
 fn opt_trimmed(input: &Entity<InputState>, cx: &App) -> Option<String> {
@@ -95,7 +94,6 @@ impl super::CustomerDetailPage {
             lng_input,
             _subscriptions: subscriptions,
             saving: false,
-            error: None,
         });
         cx.notify();
     }
@@ -109,7 +107,9 @@ impl super::CustomerDetailPage {
     }
 
     pub(super) fn submit_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let id = self.customer.id.clone();
+        let Some(id) = self.customer.as_ref().map(|c| c.id.clone()) else {
+            return;
+        };
         let Some(form) = self.form_open.as_ref() else {
             return;
         };
@@ -119,20 +119,18 @@ impl super::CustomerDetailPage {
 
         let name = form.name_input.read(cx).value().trim().to_string();
         if name.is_empty() {
-            if let Some(form) = self.form_open.as_mut() {
-                form.error = Some("El nombre del cliente es obligatorio".into());
-                cx.notify();
-            }
+            cx.send_notification(
+                NotificationType::Error,
+                "Datos inválidos",
+                "El nombre del cliente es obligatorio",
+            );
             return;
         }
 
         let shipping = match parse_shipping_amount(form.shipping_input.read(cx).value().as_ref()) {
             Ok(v) => v,
             Err(msg) => {
-                if let Some(form) = self.form_open.as_mut() {
-                    form.error = Some(msg.into());
-                    cx.notify();
-                }
+                cx.send_notification(NotificationType::Error, "Datos inválidos", msg);
                 return;
             }
         };
@@ -143,16 +141,13 @@ impl super::CustomerDetailPage {
         ) {
             Ok(coords) => coords,
             Err(msg) => {
-                if let Some(form) = self.form_open.as_mut() {
-                    form.error = Some(msg.into());
-                    cx.notify();
-                }
+                cx.send_notification(NotificationType::Error, "Datos inválidos", msg);
                 return;
             }
         };
 
         let payload = SaveCustomerPayload {
-            name,
+            name: name.clone(),
             phone: opt_trimmed(&form.phone_input, cx),
             email: opt_trimmed(&form.email_input, cx),
             address: opt_trimmed(&form.address_input, cx),
@@ -164,7 +159,6 @@ impl super::CustomerDetailPage {
 
         if let Some(form) = self.form_open.as_mut() {
             form.saving = true;
-            form.error = None;
         }
         cx.notify();
 
@@ -175,15 +169,24 @@ impl super::CustomerDetailPage {
             let _ = this.update_in(cx, |page, _window, cx| match result {
                 Ok(updated) => {
                     manager.update_customer(updated.clone());
-                    page.customer = updated;
+                    page.customer = Some(updated);
                     page.form_open = None;
+                    cx.send_notification(
+                        NotificationType::Success,
+                        "Cliente actualizado",
+                        name.clone(),
+                    );
                     cx.notify();
                 }
                 Err(err) => {
                     if let Some(form) = page.form_open.as_mut() {
                         form.saving = false;
-                        form.error = Some(err);
                     }
+                    cx.send_notification(
+                        NotificationType::Error,
+                        "No se pudo actualizar el cliente",
+                        err,
+                    );
                     cx.notify();
                 }
             });
@@ -192,13 +195,18 @@ impl super::CustomerDetailPage {
     }
 
     pub(super) fn toggle_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (id, next_active) = (self.customer.id.clone(), !self.customer.is_active);
+        let Some((id, next_active)) = self
+            .customer
+            .as_ref()
+            .map(|c| (c.id.clone(), !c.is_active))
+        else {
+            return;
+        };
         if self.form_open.as_ref().is_some_and(|f| f.saving) {
             return;
         }
         if let Some(form) = self.form_open.as_mut() {
             form.saving = true;
-            form.error = None;
         }
         cx.notify();
 
@@ -208,16 +216,27 @@ impl super::CustomerDetailPage {
             let result = set_customer_active(&api, &id, next_active).await;
             let _ = this.update_in(cx, |page, _window, cx| match result {
                 Ok(updated) => {
+                    let title = if updated.is_active {
+                        "Cliente reactivado"
+                    } else {
+                        "Cliente desactivado"
+                    };
+                    let cust_name = updated.name.clone();
                     manager.update_customer(updated.clone());
-                    page.customer = updated;
+                    page.customer = Some(updated);
                     page.form_open = None;
+                    cx.send_notification(NotificationType::Success, title, cust_name);
                     cx.notify();
                 }
                 Err(err) => {
                     if let Some(form) = page.form_open.as_mut() {
                         form.saving = false;
-                        form.error = Some(err);
                     }
+                    cx.send_notification(
+                        NotificationType::Error,
+                        "No se pudo cambiar el estado",
+                        err,
+                    );
                     cx.notify();
                 }
             });

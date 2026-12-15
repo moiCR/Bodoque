@@ -4,8 +4,6 @@ mod __gpui_pages_index;
 pub use self::__gpui_pages_index::HomePage;
 #[path = "pages/layout.rs"]
 pub mod r#layout;
-#[path = "pages/loading.rs"]
-pub mod r#loading;
 #[path = "pages/error.rs"]
 pub mod r#error;
 #[path = "pages/clientes"]
@@ -18,9 +16,13 @@ pub mod r#clientes {
         #[path = "mod.rs"]
         mod __gpui_pages_index;
         pub use self::__gpui_pages_index::CustomerDetailPage;
-        #[path = "loading.rs"]
-        pub mod r#loading;
     }
+}
+#[path = "pages/facturas"]
+pub mod r#facturas {
+    #[path = "mod.rs"]
+    mod __gpui_pages_index;
+    pub use self::__gpui_pages_index::FacturasPage;
 }
 #[path = "pages/login"]
 pub mod r#login {

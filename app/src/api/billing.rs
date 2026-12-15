@@ -105,6 +105,8 @@ pub struct CustomerInvoice {
     pub paid_amount: String,
     pub remaining_amount: String,
     pub items_count: i64,
+    #[serde(default)]
+    pub pdf_key: Option<String>,
     pub notes: Option<String>,
     pub items: Vec<PurchaseItem>,
     pub payments: Vec<InvoicePayment>,
@@ -186,6 +188,10 @@ fn extract_error(res: &super::ApiResponse, fallback: &str) -> String {
         }
     }
     format!("{fallback} (HTTP {})", res.status().as_u16())
+}
+
+pub(crate) fn encode_query_component_proxy(input: &str) -> String {
+    super::customers::encode_query_component(input)
 }
 
 pub fn civil_from_days(z: i64) -> (i32, u32, u32) {
@@ -428,14 +434,14 @@ fn downloads_dir() -> PathBuf {
     std::env::temp_dir()
 }
 
-pub fn save_pdf_to_downloads(invoice_number: i32, bytes: &[u8]) -> Result<PathBuf, String> {
-    let path = downloads_dir().join(format!("Factura-Bodoque-{invoice_number}.pdf"));
+pub fn save_named_pdf_to_downloads(file_name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let path = downloads_dir().join(file_name);
     std::fs::write(&path, bytes).map_err(|e| format!("No se pudo guardar el PDF: {e}"))?;
     Ok(path)
 }
 
-pub fn open_pdf_for_print(invoice_number: i32, bytes: &[u8]) -> Result<PathBuf, String> {
-    let path = std::env::temp_dir().join(format!("Factura-Bodoque-{invoice_number}.pdf"));
+pub fn open_named_pdf_for_print(file_name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let path = std::env::temp_dir().join(file_name);
     std::fs::write(&path, bytes).map_err(|e| format!("No se pudo preparar el PDF: {e}"))?;
 
     #[cfg(target_os = "windows")]
@@ -449,6 +455,14 @@ pub fn open_pdf_for_print(invoice_number: i32, bytes: &[u8]) -> Result<PathBuf, 
 
     spawn_res.map_err(|e| format!("No se pudo abrir el PDF: {e}"))?;
     Ok(path)
+}
+
+pub fn save_pdf_to_downloads(invoice_number: i32, bytes: &[u8]) -> Result<PathBuf, String> {
+    save_named_pdf_to_downloads(&format!("Factura-Bodoque-{invoice_number}.pdf"), bytes)
+}
+
+pub fn open_pdf_for_print(invoice_number: i32, bytes: &[u8]) -> Result<PathBuf, String> {
+    open_named_pdf_for_print(&format!("Factura-Bodoque-{invoice_number}.pdf"), bytes)
 }
 
 #[cfg(test)]

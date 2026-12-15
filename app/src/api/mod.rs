@@ -1,5 +1,6 @@
 pub mod billing;
 pub mod customers;
+pub mod invoices;
 pub mod products;
 
 use std::fmt;

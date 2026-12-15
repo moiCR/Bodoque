@@ -100,7 +100,7 @@ pub(super) fn render_list(
                     .rounded(px(24.))
                     .label("Reintentar")
                     .on_click(cx.listener(|this, _, window, cx| {
-                        this.fetch_customers(window, cx);
+                        this.refresh_from_backend(window, cx);
                     })),
             )
             .into_any_element();

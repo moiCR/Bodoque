@@ -1,9 +1,8 @@
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{AnyElement, px};
 use gpui_pages::prelude::*;
 
-use crate::components::field::{FIELD_RADIUS, integrated_field};
+use crate::components::field::integrated_field;
 use crate::components::modal::Modal;
 
 use super::ClientesPage;
@@ -14,9 +13,7 @@ pub(super) fn render_modal(
     cx: &mut Context<ClientesPage>,
 ) -> Option<AnyElement> {
     let form = page.form_open.as_ref()?;
-    let danger = cx.theme().danger;
     let saving = form.saving;
-    let form_error = form.error.clone();
 
     let name_state = form.name_input.clone();
     let phone_state = form.phone_input.clone();
@@ -134,20 +131,6 @@ pub(super) fn render_modal(
                 .child(div().flex_1().min_w_0().child(lng_field)),
         )
         .child(notes_field)
-        .when_some(form_error, |el, msg| {
-            el.child(
-                div()
-                    .rounded(px(FIELD_RADIUS))
-                    .px(px(14.))
-                    .py(px(10.))
-                    .bg(danger.opacity(0.10))
-                    .border_1()
-                    .border_color(danger.opacity(0.28))
-                    .text_xs()
-                    .text_color(danger)
-                    .child(msg),
-            )
-        })
         .into_any_element();
 
     Some(modal)

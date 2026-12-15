@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { MiddlewareHandler } from "hono";
+import type { InvoicePdfData } from "../lib/invoice-pdf";
+import type { InvoicePdfStorage } from "../lib/r2";
 import type { AuthVariables } from "../middleware/session";
 import {
   computeInvoicePaymentState,
@@ -34,6 +36,23 @@ const CUSTOMER_ID = "01940000-0000-7000-8000-000000000099";
 
 function makeUuid(seq: number): string {
   return `01940000-0000-7000-8000-${String(seq).padStart(12, "0")}`;
+}
+
+function createInMemoryStorage(): InvoicePdfStorage & { objects: Map<string, Uint8Array> } {
+  const objects = new Map<string, Uint8Array>();
+  return {
+    objects,
+    async upload(key, bytes) {
+      objects.set(key, new Uint8Array(bytes));
+    },
+    async download(key) {
+      const found = objects.get(key);
+      return found ? new Uint8Array(found) : null;
+    },
+    async delete(key) {
+      objects.delete(key);
+    },
+  };
 }
 
 function createInMemoryBillingRepo(): CustomerBillingRepo {
@@ -201,6 +220,7 @@ function createInMemoryBillingRepo(): CustomerBillingRepo {
         paidAmount: payState.paidAmount,
         remainingAmount: payState.remainingAmount,
         itemsCount,
+        pdfKey: null,
         notes: data.notes,
         items: linked,
         payments: initialPayments,
@@ -208,6 +228,12 @@ function createInMemoryBillingRepo(): CustomerBillingRepo {
       };
       invoices.unshift(invoice);
       return invoice;
+    },
+    async updateInvoicePdfKey(invoiceId, pdfKey) {
+      const invoice = invoices.find((i) => i.id === invoiceId);
+      if (invoice) {
+        invoice.pdfKey = pdfKey;
+      }
     },
     async recordPayment(customerId, paymentInput: CreatePaymentInput, nextStatus: InvoiceStatusValue) {
       const invoice = invoices.find(
@@ -230,6 +256,7 @@ function createInMemoryBillingRepo(): CustomerBillingRepo {
       invoice.paidAmount = state.paidAmount;
       invoice.remainingAmount = state.remainingAmount;
       invoice.status = nextStatus;
+      invoice.pdfKey = null;
       for (const item of invoice.items) {
         item.invoiceStatus = nextStatus;
       }
@@ -239,11 +266,19 @@ function createInMemoryBillingRepo(): CustomerBillingRepo {
 }
 
 describe("customer-billing routes", () => {
-  test("tracks purchases, auto-generates ranged invoices, and updates abonos/paid state", async () => {
+  test("tracks purchases, auto-generates ranged invoices, caches PDFs in R2, and invalidates on payment", async () => {
+    const storage = createInMemoryStorage();
+    let renderCount = 0;
     const app = createCustomerBillingRoutes({
       repo: createInMemoryBillingRepo(),
       requireAuth: allowAuth,
-      renderPdf: async (html) => Buffer.from(html, "utf8"),
+      storage,
+      generatePdf: async (data: InvoicePdfData) => {
+        renderCount += 1;
+        return new TextEncoder().encode(
+          `%PDF-1.7 FACTURA #${data.invoiceNumber} PAID=${data.paidAmount} CALL=${renderCount}`,
+        );
+      },
     });
 
     const p1Res = await app.request(`/${CUSTOMER_ID}/purchases`, {
@@ -286,6 +321,16 @@ describe("customer-billing routes", () => {
     expect(inv1.periodStart).toBe("2026-12-01");
     expect(inv1.total).toBe("11500.00");
     expect(inv1.itemsCount).toBe(2);
+    expect(inv1.pdfKey).toBe(`invoices/${CUSTOMER_ID}/factura-${inv1.invoiceNumber}.pdf`);
+    expect(storage.objects.has(inv1.pdfKey!)).toBe(true);
+    expect(renderCount).toBe(1);
+
+    const cachedPdfRes = await app.request(`/${CUSTOMER_ID}/invoices/${inv1.id}/pdf`);
+    expect(cachedPdfRes.status).toBe(200);
+    expect(cachedPdfRes.headers.get("content-type")).toBe("application/pdf");
+    expect(cachedPdfRes.headers.get("x-pdf-cache")).toBe("HIT");
+    expect(renderCount).toBe(1);
+    expect(await cachedPdfRes.text()).toContain("PAID=0.00");
 
     const delInvoiced = await app.request(`/${CUSTOMER_ID}/purchases/${p1.id}`, {
       method: "DELETE",
@@ -345,14 +390,35 @@ describe("customer-billing routes", () => {
     const pdfRes = await app.request(`/${CUSTOMER_ID}/invoices/${inv1.id}/pdf`);
     expect(pdfRes.status).toBe(200);
     expect(pdfRes.headers.get("content-type")).toBe("application/pdf");
-    const htmlBody = await pdfRes.text();
-    expect(htmlBody).toContain(`Factura #${inv1.invoiceNumber}`);
+    expect(pdfRes.headers.get("x-pdf-cache")).toBe("MISS");
+    expect(renderCount).toBe(3);
+    const regeneratedBody = await pdfRes.text();
+    expect(regeneratedBody).toContain(`FACTURA #${inv1.invoiceNumber}`);
+    expect(regeneratedBody).toContain("PAID=11500.00");
+
+    const hitAfterPayRes = await app.request(`/${CUSTOMER_ID}/invoices/${inv1.id}/pdf`);
+    expect(hitAfterPayRes.status).toBe(200);
+    expect(hitAfterPayRes.headers.get("x-pdf-cache")).toBe("HIT");
+    expect(renderCount).toBe(3);
+
+    const refreshRes = await app.request(`/${CUSTOMER_ID}/invoices/${inv1.id}/pdf?refresh=1`);
+    expect(refreshRes.status).toBe(200);
+    expect(refreshRes.headers.get("x-pdf-cache")).toBe("MISS");
+    expect(renderCount).toBe(4);
+
+    storage.objects.delete(inv1.pdfKey!);
+    const missingObjRes = await app.request(`/${CUSTOMER_ID}/invoices/${inv1.id}/pdf`);
+    expect(missingObjRes.status).toBe(200);
+    expect(missingObjRes.headers.get("x-pdf-cache")).toBe("MISS");
+    expect(renderCount).toBe(5);
+    expect(storage.objects.has(inv1.pdfKey!)).toBe(true);
   });
 
   test("toggles delivery, applies purchase abonos and markFull, and carries abonos to invoices", async () => {
     const app = createCustomerBillingRoutes({
       repo: createInMemoryBillingRepo(),
       requireAuth: allowAuth,
+      storage: createInMemoryStorage(),
     });
 
     const createRes = await app.request(`/${CUSTOMER_ID}/purchases`, {

@@ -208,20 +208,35 @@ pub async fn list_customers(
     query: &str,
     include_inactive: bool,
 ) -> Result<Vec<Customer>, String> {
-    let path = build_list_path(query, include_inactive, 50, 0);
-    let res = api
-        .get(&path)
-        .await
-        .map_err(|e| format!("Error de conexión: {e}"))?;
-    if !res.is_success() {
-        return Err(extract_error_message(
-            &res,
-            "No se pudieron cargar los clientes",
-        ));
+    let page_size = 100usize;
+    let mut offset = 0usize;
+    let mut all = Vec::new();
+
+    loop {
+        let path = build_list_path(query, include_inactive, page_size, offset);
+        let res = api
+            .get(&path)
+            .await
+            .map_err(|e| format!("Error de conexión: {e}"))?;
+        if !res.is_success() {
+            return Err(extract_error_message(
+                &res,
+                "No se pudieron cargar los clientes",
+            ));
+        }
+        let batch = res
+            .json::<ListCustomersResponse>()
+            .map(|data| data.customers)
+            .map_err(|e| format!("Respuesta inválida del servidor: {e}"))?;
+        let count = batch.len();
+        all.extend(batch);
+        if count < page_size {
+            break;
+        }
+        offset += count;
     }
-    res.json::<ListCustomersResponse>()
-        .map(|data| data.customers)
-        .map_err(|e| format!("Respuesta inválida del servidor: {e}"))
+
+    Ok(all)
 }
 
 pub async fn get_customer(api: &ApiClient, id: &str) -> Result<Customer, String> {

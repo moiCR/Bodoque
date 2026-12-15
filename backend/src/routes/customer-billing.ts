@@ -2,10 +2,10 @@ import { zValidator } from "@hono/zod-validator";
 import { and } from "@prisma/orm-postgres/orm-client";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
-import { generatePdfFromHtml } from "../lib/pdf";
+import { generateInvoicePdf, type InvoicePdfData } from "../lib/invoice-pdf";
+import { invoicePdfKey, r2InvoicePdfStorage, type InvoicePdfStorage } from "../lib/r2";
 import { isoDateSchema, moneySchema, uuidParamSchema } from "../lib/validation";
 import { requireAuth, type AuthVariables } from "../middleware/session";
-import { renderInvoiceHtml } from "../templates/invoice";
 
 export type InvoiceStatusValue =
   | "draft"
@@ -67,6 +67,7 @@ export interface CustomerInvoiceRecord {
   paidAmount: string;
   remainingAmount: string;
   itemsCount: number;
+  pdfKey: string | null;
   notes: string | null;
   items: PurchaseRecord[];
   payments: PaymentRecord[];
@@ -157,6 +158,7 @@ export interface CustomerBillingRepo {
   listInvoices(customerId: string): Promise<CustomerInvoiceRecord[]>;
   findInvoice(customerId: string, invoiceId: string): Promise<CustomerInvoiceRecord | null>;
   createGeneratedInvoice(data: CreateGeneratedInvoiceInput): Promise<CustomerInvoiceRecord>;
+  updateInvoicePdfKey(invoiceId: string, pdfKey: string | null): Promise<void>;
   recordPayment(
     customerId: string,
     payment: CreatePaymentInput,
@@ -276,6 +278,7 @@ function mapInvoiceRow(row: {
   shippingCost: string;
   discount: string;
   total: string;
+  pdfKey: string | null;
   notes: string | null;
   createdAt: Date;
   items: RawPurchaseItem[];
@@ -317,6 +320,7 @@ function mapInvoiceRow(row: {
     paidAmount: paymentState.paidAmount,
     remainingAmount: paymentState.remainingAmount,
     itemsCount,
+    pdfKey: row.pdfKey ?? null,
     notes: row.notes,
     items,
     payments: row.payments,
@@ -526,9 +530,16 @@ const defaultBillingRepo: CustomerBillingRepo = {
       notes: payment.notes,
     });
 
-    await db.orm.public.Invoice.where({ id: payment.invoiceId }).update({
+    const updatedInvoice = await db.orm.public.Invoice.where({ id: payment.invoiceId }).update({
       status: nextStatus,
+      pdfKey: null,
     });
+
+    if (updatedInvoice?.periodId) {
+      await db.orm.public.BillingPeriod.where({ id: updatedInvoice.periodId }).update({
+        pdfKey: null,
+      });
+    }
 
     const invoice = await this.findInvoice(customerId, payment.invoiceId);
     if (!invoice) return null;
@@ -537,6 +548,13 @@ const defaultBillingRepo: CustomerBillingRepo = {
       invoice,
       payment: createdPayment,
     };
+  },
+
+  async updateInvoicePdfKey(invoiceId, pdfKey) {
+    const { db } = await import("../prisma/db");
+    await db.orm.public.Invoice.where({ id: invoiceId }).update({
+      pdfKey,
+    });
   },
 };
 
@@ -644,14 +662,44 @@ function summarizeInvoices(
   };
 }
 
+function buildInvoicePdfData(
+  customer: BillingCustomerInfo,
+  invoice: CustomerInvoiceRecord,
+): InvoicePdfData {
+  return {
+    invoiceNumber: invoice.invoiceNumber,
+    customerName: customer.name,
+    issueDate: invoice.issueDate,
+    dueDate: invoice.dueDate,
+    items: invoice.items.map((item) => ({
+      quantity: item.quantity,
+      description: item.description,
+      productCode: item.productCode,
+      variantLabel: item.variantLabel,
+      note: item.note,
+      unitPrice: item.unitPrice,
+      lineTotal: item.lineTotal,
+    })),
+    subtotal: invoice.subtotal,
+    shippingCost: invoice.shippingCost,
+    discount: invoice.discount,
+    total: invoice.total,
+    paidAmount: invoice.paidAmount,
+    remainingAmount: invoice.remainingAmount,
+    notes: invoice.notes,
+  };
+}
+
 export function createCustomerBillingRoutes(deps?: {
   repo?: CustomerBillingRepo;
   requireAuth?: MiddlewareHandler<{ Variables: AuthVariables }>;
-  renderPdf?: (html: string) => Promise<Buffer>;
+  generatePdf?: (data: InvoicePdfData) => Promise<Uint8Array>;
+  storage?: InvoicePdfStorage;
 }) {
   const repo = deps?.repo ?? defaultBillingRepo;
   const authMiddleware = deps?.requireAuth ?? requireAuth;
-  const renderPdf = deps?.renderPdf ?? generatePdfFromHtml;
+  const generatePdf = deps?.generatePdf ?? generateInvoicePdf;
+  const storage = deps?.storage ?? r2InvoicePdfStorage;
 
   const router = new Hono<{ Variables: AuthVariables }>();
   router.use("*", authMiddleware);
@@ -848,6 +896,16 @@ export function createCustomerBillingRoutes(deps?: {
         itemIds: pendingItems.map((i) => i.id),
       });
 
+      try {
+        const pdfBytes = await generatePdf(buildInvoicePdfData(customer, invoice));
+        const key = invoicePdfKey(customer.id, invoice.invoiceNumber);
+        await storage.upload(key, pdfBytes);
+        await repo.updateInvoicePdfKey(invoice.id, key);
+        invoice.pdfKey = key;
+      } catch (error) {
+        console.error("No se pudo subir la factura generada a R2:", error);
+      }
+
       return c.json({ invoice }, 201);
     },
   );
@@ -907,38 +965,40 @@ export function createCustomerBillingRoutes(deps?: {
         return c.json({ error: "Factura no encontrada" }, 404);
       }
 
-      const html = renderInvoiceHtml({
-        invoiceNumber: invoice.invoiceNumber,
-        customerName: customer.name,
-        customerAddress: customer.address,
-        customerPhone: customer.phone,
-        periodStart: invoice.periodStart,
-        issueDate: invoice.issueDate,
-        dueDate: invoice.dueDate,
-        status: invoice.status,
-        items: invoice.items.map((item) => ({
-          quantity: item.quantity,
-          description: item.description,
-          productCode: item.productCode,
-          variantLabel: item.variantLabel,
-          note: item.note,
-          purchasedAt: item.purchasedAt,
-          unitPrice: item.unitPrice,
-          lineTotal: item.lineTotal,
-        })),
-        subtotal: invoice.subtotal,
-        shippingCost: invoice.shippingCost,
-        discount: invoice.discount,
-        total: invoice.total,
-        paidAmount: invoice.paidAmount,
-        remainingAmount: invoice.remainingAmount,
-        notes: invoice.notes,
-      });
-
-      const pdfBuffer = await renderPdf(html);
-      return c.body(new Uint8Array(pdfBuffer), 200, {
+      const forceRefresh = c.req.query("refresh") === "1";
+      const headersBase = {
         "Content-Type": "application/pdf",
         "Content-Disposition": `attachment; filename="Factura-Bodoque-${invoice.invoiceNumber}.pdf"`,
+      };
+
+      if (!forceRefresh && invoice.pdfKey) {
+        try {
+          const cached = await storage.download(invoice.pdfKey);
+          if (cached) {
+            return c.body(new Uint8Array(cached), 200, {
+              ...headersBase,
+              "X-PDF-Cache": "HIT",
+            });
+          }
+        } catch (error) {
+          console.error("Error descargando factura desde R2:", error);
+        }
+      }
+
+      const pdfBytes = await generatePdf(buildInvoicePdfData(customer, invoice));
+      const key = invoice.pdfKey ?? invoicePdfKey(customer.id, invoice.invoiceNumber);
+      try {
+        await storage.upload(key, pdfBytes);
+        if (invoice.pdfKey !== key) {
+          await repo.updateInvoicePdfKey(invoice.id, key);
+        }
+      } catch (error) {
+        console.error("Error guardando factura PDF en R2:", error);
+      }
+
+      return c.body(new Uint8Array(pdfBytes), 200, {
+        ...headersBase,
+        "X-PDF-Cache": "MISS",
       });
     },
   );

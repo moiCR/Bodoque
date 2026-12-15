@@ -12,7 +12,7 @@ pub const ITEM_STRIDE: f32 = ITEM_SIZE + ITEM_GAP;
 pub const ICON_SIZE: f32 = 19.0;
 pub const DIVIDER_BLOCK_WIDTH: f32 = 15.0;
 
-pub const NAV_COUNT: usize = 3;
+pub const NAV_COUNT: usize = 4;
 pub const UTILITY_COUNT: usize = 1;
 pub const ENTRANCE_SLOT_COUNT: usize = NAV_COUNT + 1 + UTILITY_COUNT;
 pub const NAV_CONTAINER_WIDTH: f32 =

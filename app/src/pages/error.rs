@@ -1,9 +1,9 @@
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _};
 use gpui_kit::{px, svg};
 use gpui_pages::prelude::*;
 
 use crate::components::card::card_surface;
+use crate::components::icon_button::IconButton;
 use crate::components::page::page_container;
 
 pub struct RootErrorPage {
@@ -77,10 +77,12 @@ impl ErrorPage for RootErrorPage {
                         .items_center()
                         .gap(px(8.))
                         .child(
-                            Button::new("root-error-retry")
+                            IconButton::new("root-error-retry", "icons/rotate-ccw.svg")
                                 .primary()
-                                .rounded(px(24.))
-                                .label("Reintentar")
+                                .size(px(38.))
+                                .icon_size(px(16.))
+                                .pill()
+                                .tooltip("Reintentar")
                                 .on_click(|_, window, cx| {
                                     if let Some(manager) = router(window, cx) {
                                         manager.update(cx, |m, cx| {
@@ -90,10 +92,12 @@ impl ErrorPage for RootErrorPage {
                                 }),
                         )
                         .child(
-                            Button::new("root-error-customers")
+                            IconButton::new("root-error-customers", "icons/arrow-left.svg")
                                 .secondary()
-                                .rounded(px(24.))
-                                .label("Volver a clientes")
+                                .size(px(38.))
+                                .icon_size(px(16.))
+                                .pill()
+                                .tooltip("Volver a clientes")
                                 .on_click(|_, window, cx| {
                                     if let Some(manager) = router(window, cx) {
                                         manager.update(cx, |m, cx| {

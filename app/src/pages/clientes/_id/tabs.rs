@@ -1,12 +1,14 @@
 use std::time::Duration;
 
 use gpui_kit::base::{Spring, Transition, spring, transition};
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _};
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
-    AnyElement, ElementId, InteractiveElement, StatefulInteractiveElement as _, black, px, white,
+    AnyElement, ElementId, InteractiveElement, StatefulInteractiveElement as _, black, px, svg,
+    white,
 };
 use gpui_pages::prelude::*;
 
+use crate::components::tooltip::action_tooltip;
 use crate::ui::UiExt;
 
 use super::CustomerDetailPage;
@@ -27,19 +29,18 @@ impl CustomerTab {
         }
     }
 
-    fn label(self) -> &'static str {
+    fn icon(self) -> &'static str {
         match self {
-            Self::Inicio => "Inicio",
-            Self::Compras => "Compras",
-            Self::Facturas => "Facturas",
+            Self::Inicio => "icons/house.svg",
+            Self::Compras => "icons/package.svg",
+            Self::Facturas => "icons/file-text.svg",
         }
     }
 }
 
-const TAB_WIDTH: f32 = 132.0;
+const TAB_SIZE: f32 = 32.0;
 const TAB_GAP: f32 = 4.0;
-const TAB_STRIDE: f32 = TAB_WIDTH + TAB_GAP;
-const TAB_HEIGHT: f32 = 38.0;
+const TAB_STRIDE: f32 = TAB_SIZE + TAB_GAP;
 
 pub(super) fn render_tabs(
     page: &CustomerDetailPage,
@@ -88,15 +89,25 @@ pub(super) fn render_tabs(
     )
     .into();
 
-    let tabs = [
-        (CustomerTab::Inicio, None),
+    let tabs: [(CustomerTab, String, bool); 3] = [
+        (CustomerTab::Inicio, "Inicio".to_string(), false),
         (
             CustomerTab::Compras,
-            (uninvoiced_count > 0).then(|| uninvoiced_count.to_string()),
+            if uninvoiced_count > 0 {
+                format!("Compras ({uninvoiced_count} sin facturar)")
+            } else {
+                "Compras".to_string()
+            },
+            uninvoiced_count > 0,
         ),
         (
             CustomerTab::Facturas,
-            (invoices_count > 0).then(|| invoices_count.to_string()),
+            if invoices_count > 0 {
+                format!("Facturas ({invoices_count})")
+            } else {
+                "Facturas".to_string()
+            },
+            false,
         ),
     ];
 
@@ -111,9 +122,8 @@ pub(super) fn render_tabs(
                 .absolute()
                 .left(px(pill_x))
                 .top_0()
-                .w(px(TAB_WIDTH))
-                .h(px(TAB_HEIGHT))
-                .rounded(px(11.))
+                .size(px(TAB_SIZE))
+                .rounded_full()
                 .bg(primary)
                 .when_some(primary_border, |el, color| {
                     el.border_1()
@@ -121,10 +131,10 @@ pub(super) fn render_tabs(
                 }),
         );
 
-    for (tab, badge) in tabs {
+    for (tab, tooltip_text, show_dot) in tabs {
         let is_active = tab == active_tab;
         let target_fg = if is_active { primary_fg } else { muted_fg };
-        let label_fg = transition(
+        let icon_fg = transition(
             ElementId::NamedInteger("cliente-tab-fg".into(), tab.index() as u64),
             target_fg,
             Transition::new(Duration::from_millis(180)),
@@ -135,61 +145,39 @@ pub(super) fn render_tabs(
         row = row.child(
             div()
                 .id(("cliente-tab", tab.index()))
-                .w(px(TAB_WIDTH))
-                .h(px(TAB_HEIGHT))
-                .rounded(px(11.))
+                .relative()
+                .size(px(TAB_SIZE))
+                .rounded_full()
                 .cursor_pointer()
                 .flex()
-                .flex_row()
                 .items_center()
                 .justify_center()
-                .gap(px(6.))
                 .when(!is_active, |el| el.hover(move |s| s.bg(hover_bg)))
+                .tooltip(move |_, cx| action_tooltip(tooltip_text.clone(), cx))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.select_tab(tab, window, cx);
                 }))
-                .child(
-                    div()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(label_fg)
-                        .child(tab.label()),
-                )
-                .when_some(badge, |el, text| {
+                .child(svg().path(tab.icon()).size(px(16.)).text_color(icon_fg))
+                .when(show_dot && !is_active, |el| {
                     el.child(
                         div()
-                            .px(px(6.))
-                            .py(px(1.))
-                            .rounded(px(6.))
-                            .bg(if is_active {
-                                white().opacity(0.20)
-                            } else {
-                                primary.opacity(if is_dark { 0.28 } else { 0.12 })
-                            })
-                            .text_xs()
-                            .text_color(if is_active {
-                                primary_fg
-                            } else if is_dark {
-                                accent
-                            } else {
-                                primary
-                            })
-                            .child(text),
+                            .absolute()
+                            .top(px(5.))
+                            .right(px(5.))
+                            .size(px(6.))
+                            .rounded_full()
+                            .bg(accent),
                     )
                 }),
         );
     }
 
     div()
-        .flex()
-        .child(
-            div()
-                .p(px(5.))
-                .rounded(px(15.))
-                .bg(container_bg)
-                .border_1()
-                .border_color(container_border)
-                .child(row),
-        )
+        .p(px(4.))
+        .rounded_full()
+        .bg(container_bg)
+        .border_1()
+        .border_color(container_border)
+        .child(row)
         .into_any_element()
 }

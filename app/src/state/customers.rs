@@ -5,7 +5,6 @@ use gpui::{App, Global};
 
 use crate::api::billing::{CustomerInvoice, InvoicesSummary, PurchaseItem, PurchaseSummary};
 use crate::api::customers::Customer;
-use crate::api::products::Product;
 
 #[derive(Debug, Clone)]
 pub struct CachedCustomerDetail {
@@ -18,8 +17,9 @@ pub struct CachedCustomerDetail {
 
 #[derive(Default)]
 struct CustomerStore {
+    list: Vec<Customer>,
+    all_loaded: bool,
     details: HashMap<String, CachedCustomerDetail>,
-    catalog_products: Option<Vec<Product>>,
 }
 
 #[derive(Clone, Default)]
@@ -29,7 +29,97 @@ pub struct CustomerManager {
 
 impl Global for CustomerManager {}
 
+fn sort_customers(items: &mut [Customer]) {
+    items.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.id.cmp(&b.id))
+    });
+}
+
+fn matches_customer_query(customer: &Customer, needle: &str) -> bool {
+    if customer.name.to_lowercase().contains(needle) {
+        return true;
+    }
+    [
+        customer.phone.as_deref(),
+        customer.email.as_deref(),
+        customer.address.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .any(|field| field.to_lowercase().contains(needle))
+}
+
+fn upsert_in_list(list: &mut Vec<Customer>, customer: Customer) {
+    if let Some(existing) = list.iter_mut().find(|c| c.id == customer.id) {
+        *existing = customer;
+    } else {
+        list.push(customer);
+    }
+}
+
 impl CustomerManager {
+    pub fn has_all_loaded(&self) -> bool {
+        self.inner.read().ok().is_some_and(|store| store.all_loaded)
+    }
+
+    pub fn set_customers(&self, mut customers: Vec<Customer>, includes_inactive: bool) {
+        sort_customers(&mut customers);
+        if let Ok(mut store) = self.inner.write() {
+            for customer in &customers {
+                if let Some(entry) = store.details.get_mut(&customer.id) {
+                    entry.customer = customer.clone();
+                }
+            }
+            if includes_inactive {
+                store.list = customers;
+                store.all_loaded = true;
+            } else {
+                for customer in customers {
+                    upsert_in_list(&mut store.list, customer);
+                }
+                sort_customers(&mut store.list);
+            }
+        }
+    }
+
+    pub fn list(&self, query: &str, include_inactive: bool) -> Vec<Customer> {
+        let needle = query.trim().to_lowercase();
+        let Ok(store) = self.inner.read() else {
+            return Vec::new();
+        };
+
+        store
+            .list
+            .iter()
+            .filter(|customer| include_inactive || customer.is_active)
+            .filter(|customer| needle.is_empty() || matches_customer_query(customer, &needle))
+            .cloned()
+            .collect()
+    }
+
+    pub fn get_summary(&self, customer_id: &str) -> Option<Customer> {
+        self.inner.read().ok().and_then(|store| {
+            store
+                .details
+                .get(customer_id)
+                .map(|detail| detail.customer.clone())
+                .or_else(|| store.list.iter().find(|c| c.id == customer_id).cloned())
+        })
+    }
+
+    pub fn upsert_customer(&self, customer: Customer) {
+        if let Ok(mut store) = self.inner.write() {
+            if let Some(entry) = store.details.get_mut(&customer.id) {
+                entry.customer = customer.clone();
+            }
+            upsert_in_list(&mut store.list, customer);
+            sort_customers(&mut store.list);
+        }
+    }
+
     pub fn get_detail(&self, customer_id: &str) -> Option<CachedCustomerDetail> {
         self.inner
             .read()
@@ -39,16 +129,14 @@ impl CustomerManager {
 
     pub fn put_detail(&self, detail: CachedCustomerDetail) {
         if let Ok(mut store) = self.inner.write() {
+            upsert_in_list(&mut store.list, detail.customer.clone());
+            sort_customers(&mut store.list);
             store.details.insert(detail.customer.id.clone(), detail);
         }
     }
 
     pub fn update_customer(&self, customer: Customer) {
-        if let Ok(mut store) = self.inner.write()
-            && let Some(entry) = store.details.get_mut(&customer.id)
-        {
-            entry.customer = customer;
-        }
+        self.upsert_customer(customer);
     }
 
     pub fn sync_from_list(&self, customers: &[Customer]) {
@@ -61,23 +149,25 @@ impl CustomerManager {
         }
     }
 
-    pub fn catalog_products(&self) -> Option<Vec<Product>> {
-        self.inner
-            .read()
-            .ok()
-            .and_then(|store| store.catalog_products.clone())
-    }
-
-    pub fn set_catalog_products(&self, products: Vec<Product>) {
+    pub fn clear(&self) {
         if let Ok(mut store) = self.inner.write() {
-            store.catalog_products = Some(products);
+            store.list.clear();
+            store.all_loaded = false;
+            store.details.clear();
         }
     }
 
-    pub fn clear(&self) {
+    pub fn invalidate_detail(&self, customer_id: &str) {
         if let Ok(mut store) = self.inner.write() {
-            store.details.clear();
-            store.catalog_products = None;
+            store.details.remove(customer_id);
+        }
+    }
+
+    pub fn invalidate_details(&self, customer_ids: &[String]) {
+        if let Ok(mut store) = self.inner.write() {
+            for id in customer_ids {
+                store.details.remove(id);
+            }
         }
     }
 }
@@ -175,22 +265,43 @@ mod tests {
     }
 
     #[test]
-    fn catalog_products_and_clear_lifecycle() {
+    fn filters_active_inactive_and_query_in_memory_and_syncs_list() {
         let manager = CustomerManager::default();
-        assert!(manager.catalog_products().is_none());
+        assert!(!manager.has_all_loaded());
 
-        manager.set_catalog_products(vec![Product {
-            id: "prod-1".to_string(),
-            code: Some("COD-1".to_string()),
-            name: "Gorra".to_string(),
-            color: None,
-            size: None,
-            design_ref: None,
-            default_price: "6000.00".to_string(),
-            is_active: true,
-        }]);
-        assert_eq!(manager.catalog_products().map(|p| p.len()), Some(1));
+        let mut inactive = sample_customer("c2", "Ana Inactiva", "0.00", "0.00");
+        inactive.is_active = false;
+        inactive.address = Some("Heredia".to_string());
 
+        let mut active = sample_customer("c1", "Carlos Mora", "5000.00", "0.00");
+        active.phone = Some("88881111".to_string());
+        active.address = Some("San José".to_string());
+
+        manager.set_customers(vec![inactive, active], true);
+        assert!(manager.has_all_loaded());
+        assert_eq!(manager.list("", false).len(), 1);
+        assert_eq!(manager.list("", true).len(), 2);
+        assert_eq!(manager.list("heredia", true).len(), 1);
+        assert_eq!(manager.list("8888", false).len(), 1);
+        assert_eq!(
+            manager.get_summary("c1").map(|c| c.name),
+            Some("Carlos Mora".to_string())
+        );
+
+        let added = sample_customer("c3", "Beto Nuevo", "0.00", "1000.00");
+        manager.upsert_customer(added);
+        let active_names: Vec<String> = manager
+            .list("", false)
+            .into_iter()
+            .map(|c| c.name)
+            .collect();
+        assert_eq!(active_names, vec!["Beto Nuevo", "Carlos Mora"]);
+    }
+
+    #[test]
+    fn clear_removes_cached_list_and_details() {
+        let manager = CustomerManager::default();
+        manager.set_customers(vec![sample_customer("c1", "Ana", "0.00", "0.00")], true);
         manager.put_detail(CachedCustomerDetail {
             customer: sample_customer("c1", "Ana", "0.00", "0.00"),
             purchases: Vec::new(),
@@ -198,10 +309,12 @@ mod tests {
             invoices: Vec::new(),
             invoices_summary: InvoicesSummary::default(),
         });
+        assert!(manager.has_all_loaded());
         assert!(manager.get_detail("c1").is_some());
 
         manager.clear();
+        assert!(!manager.has_all_loaded());
+        assert!(manager.list("", true).is_empty());
         assert!(manager.get_detail("c1").is_none());
-        assert!(manager.catalog_products().is_none());
     }
 }

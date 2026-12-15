@@ -160,6 +160,13 @@
                   "kind": "scalar"
                 }
               },
+              "pdfKey": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
               "startDate": {
                 "nullable": true,
                 "type": {
@@ -217,6 +224,9 @@
                 },
                 "name": {
                   "column": "name"
+                },
+                "pdfKey": {
+                  "column": "pdf_key"
                 },
                 "startDate": {
                   "column": "start_date"
@@ -1461,6 +1471,11 @@
                   "dataType": "pg/text",
                   "nullable": false
                 },
+                "pdf_key": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
+                },
                 "start_date": {
                   "codecId": "pg/date-string@1",
                   "dataType": "pg/date",
@@ -2533,7 +2548,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "5f5c2e0ba9fc3ccafbc779e7379e5cea7bc6ad7f3806c23d0bfd625f0459fb82"
+    "storageHash": "924a16b27ebf543b84f6ecb2f4e9a7bd914594baafaae0ef605fc3c33d20bf9b"
   },
   "execution": {
     "executionHash": "a6624485d93c5f9c87a59f5e644c28f20dc5fd3470e9c02bf88eb3c7d0579a6c",

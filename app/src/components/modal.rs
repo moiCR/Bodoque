@@ -11,6 +11,7 @@ use gpui_kit::{
 };
 
 use super::card::card_colors;
+use super::tooltip::action_tooltip;
 use crate::ui::UiExt;
 
 pub type ModalCloseHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
@@ -170,6 +171,7 @@ impl RenderOnce for Modal {
                         .justify_center()
                         .cursor_pointer()
                         .hover(move |s| s.bg(surface_hover))
+                        .tooltip(|_, cx| action_tooltip("Cerrar", cx))
                         .on_click(move |_event, window, cx| {
                             handler(window, cx);
                         })
