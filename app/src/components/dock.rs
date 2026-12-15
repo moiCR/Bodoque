@@ -10,7 +10,6 @@ use gpui_kit::{
 };
 use gpui_pages::prelude::*;
 
-use crate::auth::AuthExt;
 use crate::ui::UiExt;
 
 pub const DOCK_HEIGHT: f32 = 56.0;
@@ -26,7 +25,7 @@ pub const ICON_SIZE: f32 = 19.0;
 pub const DIVIDER_BLOCK_WIDTH: f32 = 15.0;
 
 const NAV_COUNT: usize = 3;
-const UTILITY_COUNT: usize = 2;
+const UTILITY_COUNT: usize = 1;
 const ENTRANCE_SLOT_COUNT: usize = NAV_COUNT + 1 + UTILITY_COUNT;
 const NAV_CONTAINER_WIDTH: f32 =
     NAV_COUNT as f32 * ITEM_SIZE + (NAV_COUNT - 1) as f32 * ITEM_GAP;
@@ -247,7 +246,6 @@ pub fn render_dock(
         primary,
         primary_fg,
         primary_border,
-        danger,
     ) = {
         let theme = cx.theme();
         let ui = cx.ui();
@@ -261,7 +259,6 @@ pub fn render_dock(
             theme.primary,
             theme.primary_foreground,
             ui.primary_border(mode),
-            theme.danger,
         )
     };
 
@@ -389,66 +386,24 @@ pub fn render_dock(
         .opacity(divider_anim.opacity)
         .child(div().w(px(1.)).h(px(20.)).bg(border.opacity(0.45)));
 
-    let theme_anim = frame.items[NAV_COUNT + 1];
-    let theme_icon = if is_dark {
-        "icons/sun.svg"
-    } else {
-        "icons/moon.svg"
-    };
-    let theme_label = if is_dark {
-        "Tema claro"
-    } else {
-        "Tema oscuro"
-    };
-
-    let theme_btn = div()
-        .id("dock-theme-toggle")
+    let settings_anim = frame.items[NAV_COUNT + 1];
+    let settings_btn = div()
+        .id("dock-settings")
         .relative()
-        .top(px(theme_anim.offset_y))
+        .top(px(settings_anim.offset_y))
         .size(px(ITEM_SIZE))
         .rounded(px(ITEM_RADIUS))
         .flex()
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .opacity(theme_anim.opacity)
+        .opacity(settings_anim.opacity)
         .hover(move |s| s.bg(item_hover_bg))
-        .tooltip(move |window, cx| Tooltip::new(theme_label).build(window, cx))
-        .on_click(|_, _, cx| {
-            cx.toggle_theme_mode();
-        })
+        .tooltip(|window, cx| Tooltip::new("Ajustes").build(window, cx))
+        .on_click(|_, _, _| {})
         .child(
             svg()
-                .path(theme_icon)
-                .size(px(ICON_SIZE))
-                .text_color(muted_fg),
-        );
-
-    let logout_anim = frame.items[NAV_COUNT + 2];
-    let logout_btn = div()
-        .id("dock-logout")
-        .relative()
-        .top(px(logout_anim.offset_y))
-        .size(px(ITEM_SIZE))
-        .rounded(px(ITEM_RADIUS))
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .opacity(logout_anim.opacity)
-        .hover(move |s| s.bg(danger.opacity(0.14)))
-        .tooltip(|window, cx| Tooltip::new("Cerrar sesión").build(window, cx))
-        .on_click(|_, window, cx| {
-            cx.logout();
-            if let Some(manager) = router(window, cx) {
-                manager.update(cx, |m, cx| {
-                    let _ = m.replace("/login", cx);
-                });
-            }
-        })
-        .child(
-            svg()
-                .path("icons/log-out.svg")
+                .path("icons/settings.svg")
                 .size(px(ICON_SIZE))
                 .text_color(muted_fg),
         );
@@ -460,8 +415,7 @@ pub fn render_dock(
         .flex_row()
         .items_center()
         .gap(px(ITEM_GAP))
-        .child(theme_btn)
-        .child(logout_btn);
+        .child(settings_btn);
 
     let dot_el = (frame.dot_opacity > 0.001).then(|| {
         div()
@@ -621,7 +575,7 @@ mod tests {
         assert!(t400.width <= DOCK_EXPANDED_WIDTH + 12.0);
         assert!(t400.radius < DOCK_BALL_RADIUS);
         assert!(t400.radius >= DOCK_EXPANDED_RADIUS);
-        assert!(t400.items[0].opacity > t400.items[5].opacity);
+        assert!(t400.items[0].opacity > t400.items[ENTRANCE_SLOT_COUNT - 1].opacity);
 
         let end = sample_entrance(TOTAL_ENTER_MS, ENTRANCE_SLOT_COUNT);
         assert!(end.finished);

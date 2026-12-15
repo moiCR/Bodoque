@@ -1,3 +1,5 @@
+pub mod customers;
+
 use std::fmt;
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};

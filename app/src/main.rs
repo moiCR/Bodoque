@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use gpui_kit::component::TitleBar;
 use gpui_pages::{ApplicationExt, PageManager, PagesConfig, include_pages};
+use serde::Deserialize;
 
 pub mod api;
 pub mod assets;
@@ -15,7 +16,13 @@ pub mod pages;
 
 include_pages!();
 
+#[derive(Deserialize)]
+struct MeResponse {
+    user: auth::AuthUser,
+}
+
 fn main() {
+    use crate::api::ApiExt;
     use crate::auth::AuthExt;
 
     let app = gpui_kit::application().with_assets(assets::Assets);
@@ -42,17 +49,56 @@ fn main() {
         api::init(cx);
         auth::init(cx);
 
-        let initial_path = if cx.is_authenticated() { "/" } else { "/login" };
+        let read_creds = cx.read_credentials(auth::CREDENTIAL_KEY);
+        cx.spawn(async move |cx| {
+            let stored = match read_creds.await {
+                Ok(Some((_, bytes))) => auth::decode_stored_session(&bytes),
+                _ => None,
+            };
+            let had_stored = stored.is_some();
 
-        match gpui_kit::open_window(TitleBar::window_options(), cx, move |window, cx| {
-            PageManager::mount_with_config(PAGE_ROUTES, initial_path, config, window, cx)
-                .expect("failed to mount pages")
-        }) {
-            Ok(_) => cx.activate(true),
-            Err(error) => {
-                eprintln!("failed to open window: {error}");
-                cx.quit();
+            let opened_manager = cx.update(|cx| {
+                if let Some(session) = stored {
+                    cx.restore_session(session.token, session.user);
+                }
+
+                let initial_path = if cx.is_authenticated() { "/" } else { "/login" };
+                match gpui_kit::open_window(TitleBar::window_options(), cx, move |window, cx| {
+                    PageManager::mount_with_config(PAGE_ROUTES, initial_path, config, window, cx)
+                        .expect("failed to mount pages")
+                }) {
+                    Ok((_, manager)) => {
+                        cx.activate(true);
+                        Some(manager)
+                    }
+                    Err(error) => {
+                        eprintln!("failed to open window: {error}");
+                        cx.quit();
+                        None
+                    }
+                }
+            });
+
+            if had_stored && let Some(manager) = opened_manager {
+                let api = cx.update(|cx| cx.api());
+                if let Ok(res) = api.get("/auth/me").await {
+                    if res.status().as_u16() == 401 {
+                        cx.update(|cx| {
+                            cx.logout();
+                            manager.update(cx, |m, cx| {
+                                let _ = m.replace("/login", cx);
+                            });
+                        });
+                    } else if res.is_success()
+                        && let Ok(me) = res.json::<MeResponse>()
+                    {
+                        cx.update(|cx| {
+                            cx.refresh_user(me.user);
+                        });
+                    }
+                }
             }
-        }
+        })
+        .detach();
     });
 }
