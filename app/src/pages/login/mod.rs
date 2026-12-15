@@ -69,35 +69,45 @@ impl LoginPage {
                 .post_json("/auth/login", &LoginRequest { identifier, password })
                 .await;
 
-            let _ = this.update_in(cx, |page, window, cx| {
-                page.loading = false;
-                match result {
-                    Ok(res) if res.is_success() => match res.json::<LoginResponse>() {
-                        Ok(login) => {
-                            cx.set_session(login.token, login.user);
-                            if let Some(manager) = router(window, cx) {
-                                manager.update(cx, |m, cx| {
-                                    let _ = m.replace("/", cx);
-                                });
+            let should_navigate = this
+                .update_in(cx, |page, _window, cx| {
+                    page.loading = false;
+                    let mut ok = false;
+                    match result {
+                        Ok(res) if res.is_success() => match res.json::<LoginResponse>() {
+                            Ok(login) => {
+                                cx.set_session(login.token, login.user);
+                                ok = true;
                             }
+                            Err(_) => {
+                                page.error = Some("Respuesta inválida del servidor".into());
+                            }
+                        },
+                        Ok(res) => {
+                            let msg = res
+                                .json::<ApiErrorResponse>()
+                                .map(|e| e.error)
+                                .unwrap_or_else(|_| "No se pudo iniciar sesión".into());
+                            page.error = Some(msg);
                         }
-                        Err(_) => {
-                            page.error = Some("Respuesta inválida del servidor".into());
+                        Err(err) => {
+                            page.error = Some(format!("Error de conexión: {err}"));
                         }
-                    },
-                    Ok(res) => {
-                        let msg = res
-                            .json::<ApiErrorResponse>()
-                            .map(|e| e.error)
-                            .unwrap_or_else(|_| "No se pudo iniciar sesión".into());
-                        page.error = Some(msg);
                     }
-                    Err(err) => {
-                        page.error = Some(format!("Error de conexión: {err}"));
+                    cx.notify();
+                    ok
+                })
+                .unwrap_or(false);
+
+            if should_navigate {
+                let _ = cx.update(|window, cx| {
+                    if let Some(manager) = router(window, cx) {
+                        manager.update(cx, |m, cx| {
+                            let _ = m.replace("/", cx);
+                        });
                     }
-                }
-                cx.notify();
-            });
+                });
+            }
         })
         .detach();
     }
@@ -150,16 +160,7 @@ impl Page for LoginPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let is_dark = theme.mode.is_dark();
-        let fg = theme.foreground;
-        let title_fg = if is_dark {
-            theme.primary_foreground
-        } else {
-            fg
-        };
-        let border = theme.border;
-        let surface = theme.popover;
         let muted_fg = theme.muted_foreground;
-        let accent = theme.accent;
         let danger = theme.danger;
 
         let ui = cx.ui();

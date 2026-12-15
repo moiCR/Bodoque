@@ -6,6 +6,7 @@ use gpui_pages::{ApplicationExt, PageManager, PagesConfig, include_pages};
 pub mod api;
 pub mod assets;
 pub mod auth;
+pub mod components;
 pub mod ui;
 
 #[rustfmt::skip]

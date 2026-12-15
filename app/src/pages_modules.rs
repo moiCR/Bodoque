@@ -4,9 +4,21 @@ mod __gpui_pages_index;
 pub use self::__gpui_pages_index::HomePage;
 #[path = "pages/layout.rs"]
 pub mod r#layout;
+#[path = "pages/clientes"]
+pub mod r#clientes {
+    #[path = "mod.rs"]
+    mod __gpui_pages_index;
+    pub use self::__gpui_pages_index::ClientesPage;
+}
 #[path = "pages/login"]
 pub mod r#login {
     #[path = "mod.rs"]
     mod __gpui_pages_index;
     pub use self::__gpui_pages_index::LoginPage;
+}
+#[path = "pages/productos"]
+pub mod r#productos {
+    #[path = "mod.rs"]
+    mod __gpui_pages_index;
+    pub use self::__gpui_pages_index::ProductosPage;
 }
