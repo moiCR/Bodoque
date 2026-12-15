@@ -2,6 +2,10 @@ use serde::{Deserialize, Serialize};
 
 use super::ApiClient;
 
+fn default_zero_money() -> String {
+    "0.00".to_string()
+}
+
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Customer {
@@ -15,6 +19,12 @@ pub struct Customer {
     pub default_shipping: String,
     pub notes: Option<String>,
     pub is_active: bool,
+    #[serde(default)]
+    pub products_count: i64,
+    #[serde(default = "default_zero_money")]
+    pub total_paid: String,
+    #[serde(default = "default_zero_money")]
+    pub total_owed: String,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -97,6 +107,13 @@ pub fn customer_initials(name: &str) -> String {
     } else {
         initials
     }
+}
+
+pub fn is_positive_amount(amount: &str) -> bool {
+    amount
+        .trim()
+        .parse::<f64>()
+        .is_ok_and(|v| v.is_finite() && v > 0.004)
 }
 
 pub fn format_colones(amount: &str) -> String {
@@ -206,6 +223,20 @@ pub async fn list_customers(
     }
     res.json::<ListCustomersResponse>()
         .map(|data| data.customers)
+        .map_err(|e| format!("Respuesta inválida del servidor: {e}"))
+}
+
+pub async fn get_customer(api: &ApiClient, id: &str) -> Result<Customer, String> {
+    let path = format!("/customers/{id}");
+    let res = api
+        .get(&path)
+        .await
+        .map_err(|e| format!("Error de conexión: {e}"))?;
+    if !res.is_success() {
+        return Err(extract_error_message(&res, "No se pudo cargar el cliente"));
+    }
+    res.json::<CustomerResponse>()
+        .map(|data| data.customer)
         .map_err(|e| format!("Respuesta inválida del servidor: {e}"))
 }
 

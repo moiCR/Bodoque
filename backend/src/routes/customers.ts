@@ -23,8 +23,61 @@ export interface CustomerRecord {
   defaultShipping: string;
   notes: string | null;
   isActive: boolean;
+  productsCount: number;
+  totalPaid: string;
+  totalOwed: string;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface InvoiceStatsInput {
+  total: string | number;
+  items?: number | Array<{ quantity: number }> | null;
+  payments?: string | number | Array<{ amount: string | number }> | null;
+}
+
+function toCents(val: string | number | null | undefined): number {
+  if (val == null) return 0;
+  const num = typeof val === "number" ? val : Number(val);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round(num * 100);
+}
+
+export function computeCustomerStats(invoices: InvoiceStatsInput[]): {
+  productsCount: number;
+  totalPaid: string;
+  totalOwed: string;
+} {
+  let productsCount = 0;
+  let totalBilledCents = 0;
+  let totalPaidCents = 0;
+
+  for (const inv of invoices) {
+    totalBilledCents += toCents(inv.total);
+
+    if (typeof inv.items === "number") {
+      productsCount += inv.items;
+    } else if (Array.isArray(inv.items)) {
+      for (const item of inv.items) {
+        productsCount += item.quantity;
+      }
+    }
+
+    if (Array.isArray(inv.payments)) {
+      for (const payment of inv.payments) {
+        totalPaidCents += toCents(payment.amount);
+      }
+    } else if (inv.payments != null) {
+      totalPaidCents += toCents(inv.payments);
+    }
+  }
+
+  const totalOwedCents = Math.max(0, totalBilledCents - totalPaidCents);
+  return {
+    productsCount,
+    totalPaid: (totalPaidCents / 100).toFixed(2),
+    totalOwed: (totalOwedCents / 100).toFixed(2),
+  };
 }
 
 export interface CreateCustomerInput {
@@ -80,26 +133,61 @@ const defaultCustomerRepo: CustomerRepo = {
         })
       : base;
 
-    return filtered
+    const rows = await filtered
+      .include("invoices", (inv) =>
+        inv
+          .select("id", "total")
+          .where((i) => i.status.neq("cancelled"))
+          .include("items", (items) => items.sum("quantity"))
+          .include("payments", (payments) => payments.sum("amount")),
+      )
       .orderBy((c) => c.name.asc())
       .limit(limit)
       .offset(offset)
       .all();
+
+    return rows.map(({ invoices, ...rest }) => ({
+      ...rest,
+      ...computeCustomerStats(invoices),
+    }));
   },
 
   async findById(id) {
     const { db } = await import("../prisma/db");
-    return db.orm.public.Customer.first({ id });
+    const row = await db.orm.public.Customer.where({ id })
+      .include("invoices", (inv) =>
+        inv
+          .select("id", "total")
+          .where((i) => i.status.neq("cancelled"))
+          .include("items", (items) => items.sum("quantity"))
+          .include("payments", (payments) => payments.sum("amount")),
+      )
+      .first();
+
+    if (!row) return null;
+    const { invoices, ...rest } = row;
+    return {
+      ...rest,
+      ...computeCustomerStats(invoices),
+    };
   },
 
   async create(data) {
     const { db } = await import("../prisma/db");
-    return db.orm.public.Customer.create(data);
+    const created = await db.orm.public.Customer.create(data);
+    return {
+      ...created,
+      productsCount: 0,
+      totalPaid: "0.00",
+      totalOwed: "0.00",
+    };
   },
 
   async update(id, data) {
     const { db } = await import("../prisma/db");
-    return db.orm.public.Customer.where({ id }).update(data);
+    const updated = await db.orm.public.Customer.where({ id }).update(data);
+    if (!updated) return null;
+    return this.findById(id);
   },
 };
 

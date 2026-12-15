@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { MiddlewareHandler } from "hono";
 import type { AuthVariables } from "../middleware/session";
 import {
+  computeCustomerStats,
   createCustomerRoutes,
   type CreateCustomerInput,
   type CustomerRecord,
@@ -73,6 +74,9 @@ function createInMemoryCustomerRepo(): CustomerRepo {
         id: makeUuid(seq++),
         ...data,
         isActive: true,
+        productsCount: 0,
+        totalPaid: "0.00",
+        totalOwed: "0.00",
         createdAt: now,
         updatedAt: now,
       };
@@ -459,5 +463,34 @@ describe("periods routes", () => {
 
     const getAfter = await app.request(`/${period.id}`);
     expect(getAfter.status).toBe(404);
+  });
+
+  test("computeCustomerStats sums products, paid, and clamps owed", () => {
+    expect(computeCustomerStats([])).toEqual({
+      productsCount: 0,
+      totalPaid: "0.00",
+      totalOwed: "0.00",
+    });
+
+    expect(
+      computeCustomerStats([
+        { total: "10500.00", items: 3, payments: "4000.00" },
+        { total: "5000.50", items: 2, payments: null },
+      ]),
+    ).toEqual({
+      productsCount: 5,
+      totalPaid: "4000.00",
+      totalOwed: "11500.50",
+    });
+
+    expect(
+      computeCustomerStats([
+        { total: "2500.00", items: 1, payments: "3000.00" },
+      ]),
+    ).toEqual({
+      productsCount: 1,
+      totalPaid: "3000.00",
+      totalOwed: "0.00",
+    });
   });
 });

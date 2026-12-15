@@ -9,6 +9,12 @@ pub mod r#clientes {
     #[path = "mod.rs"]
     mod __gpui_pages_index;
     pub use self::__gpui_pages_index::ClientesPage;
+    #[path = "_id"]
+    pub mod r#_id {
+        #[path = "mod.rs"]
+        mod __gpui_pages_index;
+        pub use self::__gpui_pages_index::CustomerDetailPage;
+    }
 }
 #[path = "pages/login"]
 pub mod r#login {
