@@ -11,10 +11,6 @@ use crate::components::icon_button::IconButton;
 
 use super::FacturasPage;
 
-fn grid_columns(viewport_width: f32) -> u16 {
-    (((viewport_width - 64.0 + 14.0) / 380.0).floor() as u16).clamp(1, 3)
-}
-
 fn batch_metric_cell(
     label: &'static str,
     value: String,
@@ -41,7 +37,6 @@ fn batch_metric_cell(
 pub(super) fn render_batches(
     page: &FacturasPage,
     has_query: bool,
-    window: &Window,
     cx: &mut Context<FacturasPage>,
 ) -> AnyElement {
     let (is_dark, title_fg, muted, muted_fg, border, ring, accent, primary, success, warning, danger) = {
@@ -67,15 +62,13 @@ pub(super) fn render_batches(
     };
 
     let hover_bg = card_surface_hover(cx);
-    let cols = grid_columns(f32::from(window.viewport_size().width));
 
     if page.loading && page.batches.is_empty() {
         return div()
             .w_full()
-            .grid()
-            .grid_cols(cols)
-            .items_start()
-            .gap(px(14.))
+            .flex()
+            .flex_col()
+            .gap(px(12.))
             .children((0..3).map(|_| {
                 card_surface(cx)
                     .w_full()
@@ -192,12 +185,7 @@ pub(super) fn render_batches(
             .into_any_element();
     }
 
-    let mut grid = div()
-        .w_full()
-        .grid()
-        .grid_cols(cols)
-        .items_start()
-        .gap(px(14.));
+    let mut list = div().w_full().flex().flex_col().gap(px(12.));
 
     let batches = page.batches.clone();
     for (idx, batch) in batches.into_iter().enumerate() {
@@ -271,7 +259,7 @@ pub(super) fn render_batches(
         };
         let owed_color = if has_remaining { warning } else { muted_fg };
 
-        grid = grid.child(
+        list = list.child(
             card_surface(cx)
                 .id(("facturas-batch-card", idx))
                 .w_full()
@@ -392,5 +380,5 @@ pub(super) fn render_batches(
         );
     }
 
-    grid.into_any_element()
+    list.into_any_element()
 }

@@ -199,8 +199,8 @@ impl Page for FacturasPage {
         let filter_bar = tabs::render_filter_bar(self, cx);
 
         let body = match self.active_tab {
-            FacturasTab::Lotes => batches::render_batches(self, has_query, window, cx),
-            FacturasTab::Facturas => list::render_invoices(self, has_query, window, cx),
+            FacturasTab::Lotes => batches::render_batches(self, has_query, cx),
+            FacturasTab::Facturas => list::render_invoices(self, has_query, cx),
         };
 
         let gen_modal = modal::render_generate_batch_modal(self, window, cx);

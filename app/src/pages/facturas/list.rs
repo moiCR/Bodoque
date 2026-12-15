@@ -10,10 +10,6 @@ use crate::components::icon_button::IconButton;
 
 use super::FacturasPage;
 
-fn grid_columns(viewport_width: f32) -> u16 {
-    (((viewport_width - 64.0 + 14.0) / 380.0).floor() as u16).clamp(1, 3)
-}
-
 fn invoice_status_badge(
     status: &str,
     accent: Hsla,
@@ -57,7 +53,6 @@ fn invoice_metric_cell(
 pub(super) fn render_invoices(
     page: &FacturasPage,
     has_query: bool,
-    window: &Window,
     cx: &mut Context<FacturasPage>,
 ) -> AnyElement {
     let (is_dark, title_fg, muted, muted_fg, ring, accent, primary, success, warning, danger) = {
@@ -82,15 +77,13 @@ pub(super) fn render_invoices(
     };
 
     let hover_bg = card_surface_hover(cx);
-    let cols = grid_columns(f32::from(window.viewport_size().width));
 
     if page.loading && page.invoices.is_empty() {
         return div()
             .w_full()
-            .grid()
-            .grid_cols(cols)
-            .items_start()
-            .gap(px(14.))
+            .flex()
+            .flex_col()
+            .gap(px(12.))
             .children((0..3).map(|_| {
                 card_surface(cx)
                     .w_full()
@@ -187,12 +180,7 @@ pub(super) fn render_invoices(
             .into_any_element();
     }
 
-    let mut grid = div()
-        .w_full()
-        .grid()
-        .grid_cols(cols)
-        .items_start()
-        .gap(px(14.));
+    let mut list = div().w_full().flex().flex_col().gap(px(12.));
 
     let invoices = page.invoices.clone();
     for (idx, inv) in invoices.into_iter().enumerate() {
@@ -333,7 +321,7 @@ pub(super) fn render_invoices(
         };
         let owed_color = if has_remaining { warning } else { muted_fg };
 
-        grid = grid.child(
+        list = list.child(
             card_surface(cx)
                 .id(("facturas-invoice-card", idx))
                 .w_full()
@@ -438,5 +426,5 @@ pub(super) fn render_invoices(
         );
     }
 
-    grid.into_any_element()
+    list.into_any_element()
 }
