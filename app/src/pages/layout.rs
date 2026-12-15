@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, TitleBar};
-use gpui_kit::px;
+use gpui_kit::{linear_color_stop, linear_gradient, px};
 use gpui_pages::prelude::*;
 
 use crate::auth::AuthExt;
@@ -51,8 +51,7 @@ impl PageLayout for RootLayout {
         let theme = cx.theme();
         let bg = theme.background;
         let fg = theme.foreground;
-        let surface = theme.popover;
-        let border = theme.border;
+        let muted_fg = theme.muted_foreground;
         let font_family = theme.font_family.clone();
 
         let title_el = div()
@@ -60,18 +59,10 @@ impl PageLayout for RootLayout {
             .items_center()
             .text_xs()
             .font_medium()
-            .text_color(fg)
+            .text_color(muted_fg)
             .child(title);
 
-        let title_bar = if authed {
-            TitleBar::new()
-                .bg(surface)
-                .border_b_1()
-                .border_color(border)
-                .child(title_el)
-        } else {
-            TitleBar::new().bg(bg).border_b_0().child(title_el)
-        };
+        let title_bar = TitleBar::new().bg(bg).border_b_0().child(title_el);
 
         let body = if authed {
             let dock = render_dock(
@@ -84,25 +75,31 @@ impl PageLayout for RootLayout {
             div()
                 .flex_1()
                 .min_h_0()
-                .flex()
-                .flex_row()
+                .relative()
+                .child(div().size_full().overflow_hidden().child(self.child.clone()))
                 .child(
                     div()
-                        .w(px(76.))
-                        .h_full()
-                        .flex_shrink_0()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .h(px(108.))
+                        .bg(linear_gradient(
+                            180.0,
+                            linear_color_stop(bg.opacity(0.0), 0.0),
+                            linear_color_stop(bg.opacity(0.88), 1.0),
+                        )),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom(px(22.))
                         .flex()
                         .items_center()
                         .justify_center()
                         .child(dock),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .overflow_hidden()
-                        .child(self.child.clone()),
                 )
         } else {
             div().flex_1().min_h_0().child(self.child.clone())
