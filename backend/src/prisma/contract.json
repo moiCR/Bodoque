@@ -341,6 +341,21 @@
                   "model": "Invoice",
                   "namespace": "public"
                 }
+              },
+              "purchases": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "customerId"
+                  ]
+                },
+                "to": {
+                  "model": "InvoiceItem",
+                  "namespace": "public"
+                }
               }
             },
             "storage": {
@@ -469,6 +484,13 @@
                 "nullable": true,
                 "type": {
                   "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "periodStart": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/date-string@1",
                   "kind": "scalar"
                 }
               },
@@ -644,6 +666,9 @@
                 "periodId": {
                   "column": "period_id"
                 },
+                "periodStart": {
+                  "column": "period_start"
+                },
                 "shippingCost": {
                   "column": "shipping_cost"
                 },
@@ -676,6 +701,23 @@
                   }
                 }
               },
+              "customerId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "deliveredAt": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
               "description": {
                 "nullable": false,
                 "type": {
@@ -691,9 +733,16 @@
                 }
               },
               "invoiceId": {
-                "nullable": false,
+                "nullable": true,
                 "type": {
                   "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "isDelivered": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/bool@1",
                   "kind": "scalar"
                 }
               },
@@ -715,6 +764,17 @@
                   "kind": "scalar"
                 }
               },
+              "paidAmount": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/numeric@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 12,
+                    "scale": 2
+                  }
+                }
+              },
               "position": {
                 "nullable": false,
                 "type": {
@@ -733,6 +793,13 @@
                 "nullable": true,
                 "type": {
                   "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "purchasedAt": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/date-string@1",
                   "kind": "scalar"
                 }
               },
@@ -773,9 +840,25 @@
               }
             },
             "relations": {
-              "invoice": {
+              "customer": {
                 "cardinality": "N:1",
                 "nullable": false,
+                "on": {
+                  "localFields": [
+                    "customerId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "Customer",
+                  "namespace": "public"
+                }
+              },
+              "invoice": {
+                "cardinality": "N:1",
+                "nullable": true,
                 "on": {
                   "localFields": [
                     "invoiceId"
@@ -811,6 +894,12 @@
                 "createdAt": {
                   "column": "created_at"
                 },
+                "customerId": {
+                  "column": "customer_id"
+                },
+                "deliveredAt": {
+                  "column": "delivered_at"
+                },
                 "description": {
                   "column": "description"
                 },
@@ -820,11 +909,17 @@
                 "invoiceId": {
                   "column": "invoice_id"
                 },
+                "isDelivered": {
+                  "column": "is_delivered"
+                },
                 "lineTotal": {
                   "column": "line_total"
                 },
                 "note": {
                   "column": "note"
+                },
+                "paidAmount": {
+                  "column": "paid_amount"
                 },
                 "position": {
                   "column": "position"
@@ -834,6 +929,9 @@
                 },
                 "productId": {
                   "column": "product_id"
+                },
+                "purchasedAt": {
+                  "column": "purchased_at"
                 },
                 "quantity": {
                   "column": "quantity"
@@ -1505,6 +1603,11 @@
             "invoice_items": {
               "checks": [
                 {
+                  "expression": "paid_amount >= 0",
+                  "name": "invoice_item_paid_non_negative_45bedf4c",
+                  "prefix": "invoice_item_paid_non_negative"
+                },
+                {
                   "expression": "quantity > 0",
                   "name": "invoice_item_qty_positive_4402679f",
                   "prefix": "invoice_item_qty_positive"
@@ -1523,6 +1626,19 @@
                     "precision": 3
                   }
                 },
+                "customer_id": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                },
+                "delivered_at": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "nullable": true,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
                 "description": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
@@ -1536,6 +1652,15 @@
                 "invoice_id": {
                   "codecId": "pg/uuid@1",
                   "dataType": "pg/uuid",
+                  "nullable": true
+                },
+                "is_delivered": {
+                  "codecId": "pg/bool@1",
+                  "dataType": "pg/bool",
+                  "default": {
+                    "kind": "literal",
+                    "value": false
+                  },
                   "nullable": false
                 },
                 "line_total": {
@@ -1551,6 +1676,19 @@
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
                   "nullable": true
+                },
+                "paid_amount": {
+                  "codecId": "pg/numeric@1",
+                  "dataType": "pg/numeric",
+                  "default": {
+                    "kind": "literal",
+                    "value": "0.00"
+                  },
+                  "nullable": false,
+                  "typeParams": {
+                    "precision": 12,
+                    "scale": 2
+                  }
                 },
                 "position": {
                   "codecId": "pg/int4@1",
@@ -1570,6 +1708,11 @@
                   "codecId": "pg/uuid@1",
                   "dataType": "pg/uuid",
                   "nullable": true
+                },
+                "purchased_at": {
+                  "codecId": "pg/date-string@1",
+                  "dataType": "pg/date",
+                  "nullable": false
                 },
                 "quantity": {
                   "codecId": "pg/int4@1",
@@ -1606,9 +1749,29 @@
               "foreignKeys": [
                 {
                   "index": {
-                    "name": "invoice_items_invoice_id_idx_a3b7555d"
+                    "name": "invoice_items_customer_id_idx_e16dfa6b"
                   },
                   "onDelete": "cascade",
+                  "source": {
+                    "columns": [
+                      "customer_id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "invoice_items"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "customers"
+                  }
+                },
+                {
+                  "index": {
+                    "name": "invoice_items_invoice_id_idx_a3b7555d"
+                  },
+                  "onDelete": "setNull",
                   "source": {
                     "columns": [
                       "invoice_id"
@@ -1648,6 +1811,14 @@
               "indexes": [
                 {
                   "columns": [
+                    "customer_id"
+                  ],
+                  "name": "invoice_items_customer_id_idx_e16dfa6b",
+                  "prefix": "invoice_items_customer_id_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
                     "invoice_id"
                   ],
                   "name": "invoice_items_invoice_id_idx_a3b7555d",
@@ -1660,6 +1831,14 @@
                   ],
                   "name": "invoice_items_product_id_idx_22a2b7d2",
                   "prefix": "invoice_items_product_id_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
+                    "purchased_at"
+                  ],
+                  "name": "invoice_items_purchased_at_idx_9d35c6c8",
+                  "prefix": "invoice_items_purchased_at_idx",
                   "unique": false
                 }
               ],
@@ -1751,6 +1930,11 @@
                 "period_id": {
                   "codecId": "pg/uuid@1",
                   "dataType": "pg/uuid",
+                  "nullable": true
+                },
+                "period_start": {
+                  "codecId": "pg/date-string@1",
+                  "dataType": "pg/date",
                   "nullable": true
                 },
                 "shipping_cost": {
@@ -2349,7 +2533,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "4f07e57d27c7eb01ae48d041bac3059a6edaeaf90e57c0b90806f522c04389cd"
+    "storageHash": "5f5c2e0ba9fc3ccafbc779e7379e5cea7bc6ad7f3806c23d0bfd625f0459fb82"
   },
   "execution": {
     "executionHash": "a6624485d93c5f9c87a59f5e644c28f20dc5fd3470e9c02bf88eb3c7d0579a6c",

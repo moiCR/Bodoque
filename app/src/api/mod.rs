@@ -1,4 +1,6 @@
+pub mod billing;
 pub mod customers;
+pub mod products;
 
 use std::fmt;
 use std::sync::{Arc, OnceLock, RwLock};
@@ -198,10 +200,7 @@ impl ApiClient {
     }
 
     pub fn token(&self) -> Option<String> {
-        self.auth_token
-            .read()
-            .ok()
-            .and_then(|guard| guard.clone())
+        self.auth_token.read().ok().and_then(|guard| guard.clone())
     }
 
     fn attach_bearer_token(&self, req: &mut Request) -> Result<(), ApiError> {
@@ -316,9 +315,7 @@ pub fn sign_request(req: &mut Request) -> Result<(), ApiError> {
 
     let body_bytes: &[u8] = match req.body() {
         None => &[],
-        Some(body) => body
-            .as_bytes()
-            .ok_or(ApiError::StreamingBodyNotSupported)?,
+        Some(body) => body.as_bytes().ok_or(ApiError::StreamingBodyNotSupported)?,
     };
 
     let url = req.url();
@@ -461,10 +458,7 @@ mod tests {
     }
 
     #[allow(dead_code)]
-    fn assert_api_ext_works_on_app_and_context<T: 'static>(
-        app: &App,
-        cx: &mut gpui::Context<T>,
-    ) {
+    fn assert_api_ext_works_on_app_and_context<T: 'static>(app: &App, cx: &mut gpui::Context<T>) {
         let _a: ApiClient = app.api();
         let _b: ApiClient = cx.api();
     }

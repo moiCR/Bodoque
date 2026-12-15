@@ -124,8 +124,11 @@ pub(super) fn render_nav_group(
                 .rounded(px(ITEM_RADIUS))
                 .bg(indicator_fill)
                 .when_some(colors.primary_border, |el, color| {
-                    el.border_1()
-                        .border_color(color.opacity(if colors.is_dark { 0.45 } else { 0.20 }))
+                    el.border_1().border_color(color.opacity(if colors.is_dark {
+                        0.45
+                    } else {
+                        0.20
+                    }))
                 })
                 .shadow(indicator_shadows)
                 .opacity(frame.indicator_opacity),
@@ -198,10 +201,7 @@ pub(super) fn render_divider(frame: &DockEntranceFrame, colors: &DockColors) -> 
         .into_any_element()
 }
 
-pub(super) fn render_settings_group(
-    frame: &DockEntranceFrame,
-    colors: &DockColors,
-) -> AnyElement {
+pub(super) fn render_settings_group(frame: &DockEntranceFrame, colors: &DockColors) -> AnyElement {
     let settings_anim = frame.items[NAV_COUNT + 1];
     let item_hover_bg = colors.item_hover_bg;
 

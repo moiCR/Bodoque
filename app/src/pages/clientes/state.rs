@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{Entity, Focusable as _};
 use gpui_pages::prelude::*;
@@ -10,7 +8,6 @@ use crate::api::customers::{
 };
 
 pub(super) struct CustomerFormState {
-    pub(super) opened_at: Instant,
     pub(super) name_input: Entity<InputState>,
     pub(super) phone_input: Entity<InputState>,
     pub(super) email_input: Entity<InputState>,
@@ -63,7 +60,6 @@ impl super::ClientesPage {
         focus_handle.focus(window, cx);
 
         self.form_open = Some(CustomerFormState {
-            opened_at: cx.background_executor().now(),
             name_input,
             phone_input,
             email_input,

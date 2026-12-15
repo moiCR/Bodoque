@@ -1,68 +1,18 @@
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _};
-use gpui_kit::{AnyElement, Hsla, InteractiveElement, StatefulInteractiveElement as _, black, px, svg, white};
+use gpui_kit::{AnyElement, InteractiveElement, StatefulInteractiveElement as _, black, px, svg, white};
 use gpui_pages::prelude::*;
 
-use crate::api::customers::{format_colones, is_positive_amount};
 use crate::ui::UiExt;
 
 use super::CustomerDetailPage;
-
-fn stat_card(
-    label: &'static str,
-    value: String,
-    value_color: Hsla,
-    label_color: Hsla,
-    card_bg: Hsla,
-    card_border: Hsla,
-) -> AnyElement {
-    div()
-        .w_full()
-        .rounded(px(16.))
-        .p(px(18.))
-        .bg(card_bg)
-        .border_1()
-        .border_color(card_border)
-        .flex()
-        .flex_col()
-        .gap(px(6.))
-        .child(div().text_xs().text_color(label_color).child(label))
-        .child(
-            div()
-                .text_xl()
-                .font_bold()
-                .text_color(value_color)
-                .truncate()
-                .child(value),
-        )
-        .into_any_element()
-}
-
-fn info_item(
-    label: &'static str,
-    value: String,
-    title_fg: Hsla,
-    muted_fg: Hsla,
-) -> AnyElement {
-    div()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .gap(px(3.))
-        .child(div().text_xs().text_color(muted_fg).child(label))
-        .child(
-            div()
-                .text_sm()
-                .font_medium()
-                .text_color(title_fg)
-                .child(value),
-        )
-        .into_any_element()
-}
+use super::invoices::render_invoices;
+use super::overview::render_overview;
+use super::purchases::render_purchases;
+use super::tabs::{CustomerTab, render_tabs};
 
 pub(super) fn render_detail(
     page: &CustomerDetailPage,
-    window: &Window,
+    window: &mut Window,
     cx: &mut Context<CustomerDetailPage>,
 ) -> AnyElement {
     let (
@@ -71,13 +21,11 @@ pub(super) fn render_detail(
         surface,
         muted_fg,
         border,
-        accent,
         primary,
         primary_fg,
         primary_border,
         primary_hover,
-        success,
-        warning,
+        accent,
         danger,
     ) = {
         let theme = cx.theme();
@@ -94,13 +42,11 @@ pub(super) fn render_detail(
             theme.popover,
             theme.muted_foreground,
             theme.border,
-            theme.accent,
             theme.primary,
             theme.primary_foreground,
             ui.primary_border(mode),
             theme.primary_hover,
-            theme.success,
-            theme.warning,
+            theme.accent,
             theme.danger,
         )
     };
@@ -148,110 +94,10 @@ pub(super) fn render_detail(
                 .child("Clientes"),
         );
 
-    if page.loading && page.customer.is_none() {
-        return div()
-            .flex()
-            .flex_col()
-            .gap(px(18.))
-            .child(div().flex().child(back_btn))
-            .child(
-                div()
-                    .w_full()
-                    .h(px(110.))
-                    .rounded(px(18.))
-                    .bg(surface.opacity(0.45))
-                    .border_1()
-                    .border_color(border.opacity(0.40)),
-            )
-            .child(
-                div()
-                    .w_full()
-                    .h(px(180.))
-                    .rounded(px(18.))
-                    .bg(surface.opacity(0.35))
-                    .border_1()
-                    .border_color(border.opacity(0.35)),
-            )
-            .into_any_element();
-    }
-
-    if let Some(err_msg) = page.error.clone() {
-        return div()
-            .flex()
-            .flex_col()
-            .gap(px(18.))
-            .child(div().flex().child(back_btn))
-            .child(
-                div()
-                    .w_full()
-                    .rounded(px(16.))
-                    .p(px(20.))
-                    .bg(danger.opacity(0.08))
-                    .border_1()
-                    .border_color(danger.opacity(0.28))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap_4()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(3.))
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_semibold()
-                                    .text_color(danger)
-                                    .child("No se pudo cargar el cliente"),
-                            )
-                            .child(div().text_xs().text_color(muted_fg).child(err_msg)),
-                    )
-                    .child(
-                        Button::new("cliente-detail-retry")
-                            .secondary()
-                            .rounded(px(12.))
-                            .label("Reintentar")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.fetch_customer(window, cx);
-                            })),
-                    ),
-            )
-            .into_any_element();
-    }
-
-    let Some(customer) = page.customer.clone() else {
-        return div().flex().child(back_btn).into_any_element();
-    };
+    let customer = page.customer.clone();
 
     let customer_for_edit = customer.clone();
     let is_inactive = !customer.is_active;
-    let viewport_width = f32::from(window.viewport_size().width);
-    let stats_cols: u16 = if viewport_width < 680.0 {
-        1
-    } else if viewport_width < 1040.0 {
-        2
-    } else {
-        4
-    };
-    let info_cols: u16 = if viewport_width < 720.0 { 1 } else { 2 };
-
-    let paid_color = if is_positive_amount(&customer.total_paid) {
-        success
-    } else {
-        title_fg
-    };
-    let owed_color = if is_positive_amount(&customer.total_owed) {
-        warning
-    } else {
-        muted_fg
-    };
-
-    let coords_text = match (customer.latitude, customer.longitude) {
-        (Some(lat), Some(lng)) => format!("{lat:.5}, {lng:.5}"),
-        _ => "Sin coordenadas".to_string(),
-    };
 
     let header = div()
         .flex()
@@ -323,138 +169,34 @@ pub(super) fn render_detail(
                 .child("Editar"),
         );
 
-    let stats_row = div()
-        .w_full()
-        .grid()
-        .grid_cols(stats_cols)
-        .gap(px(14.))
-        .child(stat_card(
-            "Productos comprados",
-            customer.products_count.to_string(),
-            title_fg,
-            muted_fg,
-            card_bg,
-            card_border,
-        ))
-        .child(stat_card(
-            "Total pagado",
-            format_colones(&customer.total_paid),
-            paid_color,
-            muted_fg,
-            card_bg,
-            card_border,
-        ))
-        .child(stat_card(
-            "Debe",
-            format_colones(&customer.total_owed),
-            owed_color,
-            muted_fg,
-            card_bg,
-            card_border,
-        ))
-        .child(stat_card(
-            "Envío por defecto",
-            format_colones(&customer.default_shipping),
-            if is_dark { accent } else { primary },
-            muted_fg,
-            card_bg,
-            card_border,
-        ));
+    let tabs_bar = render_tabs(page, window, cx);
 
-    let details_card = div()
-        .w_full()
-        .rounded(px(18.))
-        .p(px(20.))
-        .bg(card_bg)
-        .border_1()
-        .border_color(card_border)
-        .flex()
-        .flex_col()
-        .gap(px(16.))
-        .child(
-            div()
-                .text_sm()
-                .font_semibold()
-                .text_color(title_fg)
-                .child("Información del cliente"),
-        )
-        .child(
-            div()
-                .w_full()
-                .grid()
-                .grid_cols(info_cols)
-                .gap(px(16.))
-                .child(info_item(
-                    "Teléfono",
-                    non_empty_or(customer.phone.as_deref(), "Sin teléfono"),
-                    title_fg,
-                    muted_fg,
-                ))
-                .child(info_item(
-                    "Correo electrónico",
-                    non_empty_or(customer.email.as_deref(), "Sin correo"),
-                    title_fg,
-                    muted_fg,
-                ))
-                .child(info_item(
-                    "Dirección",
-                    non_empty_or(customer.address.as_deref(), "Sin dirección"),
-                    title_fg,
-                    muted_fg,
-                ))
-                .child(info_item("Ubicación GPS", coords_text, title_fg, muted_fg)),
-        )
-        .when_some(
-            customer
-                .notes
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(ToString::to_string),
-            |el, notes| {
-                el.child(div().w_full().h(px(1.)).bg(border.opacity(0.45)))
-                    .child(info_item("Notas", notes, title_fg, muted_fg))
-            },
-        );
-
-    let invoices_section = div()
-        .w_full()
-        .rounded(px(18.))
-        .p(px(20.))
-        .bg(card_bg)
-        .border_1()
-        .border_color(card_border)
-        .flex()
-        .flex_col()
-        .gap(px(6.))
-        .child(
-            div()
-                .text_sm()
-                .font_semibold()
-                .text_color(title_fg)
-                .child("Historial de facturas"),
-        )
-        .child(
-            div()
-                .text_xs()
-                .text_color(muted_fg)
-                .child("Las facturas y pagos de este cliente aparecerán aquí en cuanto habilitemos el módulo de facturación."),
-        );
+    let tab_content = match page.active_tab {
+        CustomerTab::Inicio => render_overview(page, &customer, window, cx),
+        CustomerTab::Compras => render_purchases(page, cx),
+        CustomerTab::Facturas => render_invoices(page, cx),
+    };
 
     div()
         .flex()
         .flex_col()
         .gap(px(18.))
         .child(header)
-        .child(stats_row)
-        .child(details_card)
-        .child(invoices_section)
+        .child(tabs_bar)
+        .when_some(page.toast.clone(), |el, msg| {
+            el.child(
+                div()
+                    .rounded(px(12.))
+                    .px(px(14.))
+                    .py(px(10.))
+                    .bg(primary.opacity(if is_dark { 0.25 } else { 0.12 }))
+                    .border_1()
+                    .border_color(accent.opacity(0.35))
+                    .text_xs()
+                    .text_color(title_fg)
+                    .child(msg),
+            )
+        })
+        .child(tab_content)
         .into_any_element()
-}
-
-fn non_empty_or(opt: Option<&str>, fallback: &str) -> String {
-    opt.map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(fallback)
-        .to_string()
 }

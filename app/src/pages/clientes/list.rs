@@ -1,25 +1,19 @@
 use std::time::Instant;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _};
-use gpui_kit::{AnyElement, px, svg};
+use gpui_kit::{AnyElement, Styled, px, svg};
 use gpui_pages::prelude::*;
 
+use crate::components::card::card_surface;
 use crate::ui::UiExt;
 
 use super::ClientesPage;
 use super::card::render_customer_card;
 
 pub(super) fn grid_columns(viewport_width: f32) -> u16 {
-    if viewport_width < 720.0 {
-        1
-    } else if viewport_width < 1120.0 {
-        2
-    } else if viewport_width < 1520.0 {
-        3
-    } else {
-        4
-    }
+    (((viewport_width - 64.0 + 14.0) / 340.0).floor() as u16).clamp(1, 4)
 }
 
 pub(super) fn render_list(
@@ -32,7 +26,7 @@ pub(super) fn render_list(
     let reduce_motion = cx.reduce_motion();
     let cols = grid_columns(f32::from(window.viewport_size().width));
 
-    let (is_dark, title_fg, surface, muted_fg, border, accent, primary, primary_border, danger) = {
+    let (is_dark, title_fg, muted_fg, accent, primary, primary_border, danger) = {
         let theme = cx.theme();
         let ui = cx.ui();
         let mode = theme.mode;
@@ -44,9 +38,7 @@ pub(super) fn render_list(
             } else {
                 theme.foreground
             },
-            theme.popover,
             theme.muted_foreground,
-            theme.border,
             theme.accent,
             theme.primary,
             ui.primary_border(mode),
@@ -54,34 +46,35 @@ pub(super) fn render_list(
         )
     };
 
-    let card_bg = surface.opacity(if is_dark { 0.44 } else { 0.88 });
-    let card_border = border.opacity(if is_dark { 0.72 } else { 0.85 });
-
     if page.loading && page.customers.is_empty() {
         let mut skeletons = div().w_full().grid().grid_cols(cols).gap(px(14.));
-        for i in 0..6 {
-            let alpha = 0.45 - (i % 3) as f32 * 0.06;
+        for _ in 0..6 {
             skeletons = skeletons.child(
-                div()
+                card_surface(cx)
                     .w_full()
-                    .h(px(138.))
-                    .rounded(px(16.))
-                    .bg(surface.opacity(alpha))
-                    .border_1()
-                    .border_color(border.opacity(0.40)),
+                    .p(px(18.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(Skeleton::new().w(px(160.)).h(px(16.)).rounded(px(6.)))
+                    .child(Skeleton::new().w(px(210.)).h(px(12.)).rounded(px(6.)))
+                    .child(
+                        Skeleton::new()
+                            .secondary()
+                            .w_full()
+                            .h(px(36.))
+                            .rounded(px(10.)),
+                    ),
             );
         }
         return (skeletons.into_any_element(), false);
     }
 
     if let Some(err_msg) = page.error.clone() {
-        let el = div()
+        let el = card_surface(cx)
             .w_full()
-            .rounded(px(16.))
             .p(px(20.))
-            .bg(danger.opacity(0.08))
-            .border_1()
-            .border_color(danger.opacity(0.28))
+            .border_color(danger.opacity(0.35))
             .flex()
             .flex_row()
             .items_center()
@@ -104,7 +97,7 @@ pub(super) fn render_list(
             .child(
                 Button::new("clientes-retry")
                     .secondary()
-                    .rounded(px(12.))
+                    .rounded(px(24.))
                     .label("Reintentar")
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.fetch_customers(window, cx);
@@ -129,14 +122,10 @@ pub(super) fn render_list(
             )
         };
 
-        let el = div()
+        let el = card_surface(cx)
             .w_full()
-            .rounded(px(18.))
             .py(px(44.))
             .px(px(24.))
-            .bg(card_bg)
-            .border_1()
-            .border_color(card_border)
             .flex()
             .flex_col()
             .items_center()
@@ -181,7 +170,7 @@ pub(super) fn render_list(
             .child(
                 Button::new("clientes-empty-action")
                     .primary()
-                    .rounded(px(12.))
+                    .rounded(px(24.))
                     .label(empty_btn_label)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if has_query {

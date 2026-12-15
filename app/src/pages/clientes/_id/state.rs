@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{Entity, Focusable as _};
 use gpui_pages::prelude::*;
@@ -9,9 +7,9 @@ use crate::api::customers::{
     Customer, SaveCustomerPayload, parse_optional_coords, parse_shipping_amount,
     set_customer_active, update_customer,
 };
+use crate::state::CustomerManagerExt;
 
 pub(super) struct EditCustomerForm {
-    pub(super) opened_at: Instant,
     pub(super) name_input: Entity<InputState>,
     pub(super) phone_input: Entity<InputState>,
     pub(super) email_input: Entity<InputState>,
@@ -87,7 +85,6 @@ impl super::CustomerDetailPage {
         focus_handle.focus(window, cx);
 
         self.form_open = Some(EditCustomerForm {
-            opened_at: cx.background_executor().now(),
             name_input,
             phone_input,
             email_input,
@@ -112,9 +109,7 @@ impl super::CustomerDetailPage {
     }
 
     pub(super) fn submit_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.customer.as_ref().map(|c| c.id.clone()) else {
-            return;
-        };
+        let id = self.customer.id.clone();
         let Some(form) = self.form_open.as_ref() else {
             return;
         };
@@ -174,11 +169,13 @@ impl super::CustomerDetailPage {
         cx.notify();
 
         let api = cx.api();
+        let manager = cx.customer_manager();
         cx.spawn_in(window, async move |this, cx| {
             let result = update_customer(&api, &id, &payload).await;
             let _ = this.update_in(cx, |page, _window, cx| match result {
                 Ok(updated) => {
-                    page.customer = Some(updated);
+                    manager.update_customer(updated.clone());
+                    page.customer = updated;
                     page.form_open = None;
                     cx.notify();
                 }
@@ -195,10 +192,7 @@ impl super::CustomerDetailPage {
     }
 
     pub(super) fn toggle_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((id, next_active)) = self.customer.as_ref().map(|c| (c.id.clone(), !c.is_active))
-        else {
-            return;
-        };
+        let (id, next_active) = (self.customer.id.clone(), !self.customer.is_active);
         if self.form_open.as_ref().is_some_and(|f| f.saving) {
             return;
         }
@@ -209,11 +203,13 @@ impl super::CustomerDetailPage {
         cx.notify();
 
         let api = cx.api();
+        let manager = cx.customer_manager();
         cx.spawn_in(window, async move |this, cx| {
             let result = set_customer_active(&api, &id, next_active).await;
             let _ = this.update_in(cx, |page, _window, cx| match result {
                 Ok(updated) => {
-                    page.customer = Some(updated);
+                    manager.update_customer(updated.clone());
+                    page.customer = updated;
                     page.form_open = None;
                     cx.notify();
                 }

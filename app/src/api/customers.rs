@@ -77,12 +77,7 @@ pub fn encode_query_component(input: &str) -> String {
     out
 }
 
-pub fn build_list_path(
-    query: &str,
-    include_inactive: bool,
-    limit: usize,
-    offset: usize,
-) -> String {
+pub fn build_list_path(query: &str, include_inactive: bool, limit: usize, offset: usize) -> String {
     let mut path = format!("/customers?limit={limit}&offset={offset}");
     if include_inactive {
         path.push_str("&includeInactive=true");
@@ -219,7 +214,10 @@ pub async fn list_customers(
         .await
         .map_err(|e| format!("Error de conexión: {e}"))?;
     if !res.is_success() {
-        return Err(extract_error_message(&res, "No se pudieron cargar los clientes"));
+        return Err(extract_error_message(
+            &res,
+            "No se pudieron cargar los clientes",
+        ));
     }
     res.json::<ListCustomersResponse>()
         .map(|data| data.customers)
@@ -267,7 +265,10 @@ pub async fn update_customer(
         .await
         .map_err(|e| format!("Error de conexión: {e}"))?;
     if !res.is_success() {
-        return Err(extract_error_message(&res, "No se pudo actualizar el cliente"));
+        return Err(extract_error_message(
+            &res,
+            "No se pudo actualizar el cliente",
+        ));
     }
     res.json::<CustomerResponse>()
         .map(|data| data.customer)

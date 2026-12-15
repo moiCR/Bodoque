@@ -3,6 +3,7 @@ use gpui_kit::{AnyElement, InteractiveElement, StatefulInteractiveElement as _, 
 use gpui_pages::prelude::*;
 
 use crate::api::customers::{Customer, format_colones, is_positive_amount};
+use crate::components::card::{card_surface, card_surface_hover};
 
 use super::ClientesPage;
 
@@ -53,17 +54,15 @@ pub(super) fn render_customer_card(
     reduce_motion: bool,
     cx: &mut Context<ClientesPage>,
 ) -> (AnyElement, bool) {
-    let (is_dark, title_fg, surface, muted_fg, border, ring, success, warning, danger) = {
+    let (title_fg, muted_fg, border, ring, success, warning, danger) = {
         let theme = cx.theme();
         let is_dark = theme.mode.is_dark();
         (
-            is_dark,
             if is_dark {
                 theme.primary_foreground
             } else {
                 theme.foreground
             },
-            theme.popover,
             theme.muted_foreground,
             theme.border,
             theme.ring,
@@ -73,9 +72,7 @@ pub(super) fn render_customer_card(
         )
     };
 
-    let card_bg = surface.opacity(if is_dark { 0.44 } else { 0.88 });
-    let card_hover_bg = surface.opacity(if is_dark { 0.76 } else { 1.0 });
-    let card_border = border.opacity(if is_dark { 0.72 } else { 0.85 });
+    let hover_bg = card_surface_hover(cx);
 
     let (card_opacity, card_offset_y, done) = card_entrance(idx, elapsed_ms);
     let still_animating = !done && !reduce_motion;
@@ -101,7 +98,7 @@ pub(super) fn render_customer_card(
         muted_fg
     };
 
-    let el = div()
+    let el = card_surface(cx)
         .id(("cliente-card", idx))
         .relative()
         .top(px(card_offset_y))
@@ -111,12 +108,8 @@ pub(super) fn render_customer_card(
             card_opacity
         })
         .w_full()
-        .rounded(px(16.))
         .p(px(18.))
-        .bg(card_bg)
-        .border_1()
-        .border_color(card_border)
-        .hover(move |s| s.bg(card_hover_bg).border_color(ring.opacity(0.65)))
+        .hover(move |s| s.bg(hover_bg).border_color(ring.opacity(0.65)))
         .cursor_pointer()
         .flex()
         .flex_col()

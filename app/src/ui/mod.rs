@@ -1,9 +1,7 @@
 use std::rc::Rc;
 
 use gpui::{App, Global, Hsla, Pixels, SharedString, px};
-use gpui_kit::component::{
-    Theme, ThemeConfig, ThemeConfigColors, ThemeMode, try_parse_color,
-};
+use gpui_kit::component::{Theme, ThemeConfig, ThemeConfigColors, ThemeMode, try_parse_color};
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer};
 
@@ -101,7 +99,10 @@ pub struct GeneralConfig {
     pub default_mode: String,
     #[serde(default = "default_font_family")]
     pub font_family: Option<String>,
-    #[serde(default = "default_buttons_rounded", deserialize_with = "de_f32_or_str")]
+    #[serde(
+        default = "default_buttons_rounded",
+        deserialize_with = "de_f32_or_str"
+    )]
     pub buttons_rounded: f32,
     #[serde(default = "default_cards_rounded", deserialize_with = "de_f32_or_str")]
     pub cards_rounded: f32,
@@ -206,7 +207,12 @@ impl UiConfig {
     }
 
     pub fn default_mode(&self) -> ThemeMode {
-        if self.general.default_mode.trim().eq_ignore_ascii_case("light") {
+        if self
+            .general
+            .default_mode
+            .trim()
+            .eq_ignore_ascii_case("light")
+        {
             ThemeMode::Light
         } else {
             ThemeMode::Dark
@@ -247,13 +253,11 @@ impl UiConfig {
     }
 
     pub fn surface_hover(&self, mode: ThemeMode) -> Option<Hsla> {
-        non_empty(&self.active_palette(mode).surface_hover)
-            .and_then(|s| try_parse_color(&s).ok())
+        non_empty(&self.active_palette(mode).surface_hover).and_then(|s| try_parse_color(&s).ok())
     }
 
     pub fn primary_border(&self, mode: ThemeMode) -> Option<Hsla> {
-        non_empty(&self.active_palette(mode).primary_border)
-            .and_then(|s| try_parse_color(&s).ok())
+        non_empty(&self.active_palette(mode).primary_border).and_then(|s| try_parse_color(&s).ok())
     }
 
     pub fn to_theme_config(&self, mode: ThemeMode) -> Rc<ThemeConfig> {
@@ -344,14 +348,8 @@ impl UiConfig {
         cfg.mode = mode;
         cfg.font_family = non_empty(&self.general.font_family);
         cfg.font_size = self.general.font_size;
-        cfg.radius = self
-            .general
-            .radius
-            .map(|r| r.max(0.0).round() as usize);
-        cfg.radius_lg = self
-            .general
-            .radius_lg
-            .map(|r| r.max(0.0).round() as usize);
+        cfg.radius = self.general.radius.map(|r| r.max(0.0).round() as usize);
+        cfg.radius_lg = self.general.radius_lg.map(|r| r.max(0.0).round() as usize);
         cfg.shadow = self.general.shadow;
         cfg.colors = colors;
 

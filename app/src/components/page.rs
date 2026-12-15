@@ -4,10 +4,7 @@ use gpui_pages::prelude::*;
 
 pub const PAGE_BOTTOM_CLEARANCE: f32 = 116.0;
 
-pub fn page_container(
-    id: &'static str,
-    content: impl IntoElement + 'static,
-) -> impl IntoElement {
+pub fn page_container(id: &'static str, content: impl IntoElement + 'static) -> impl IntoElement {
     div().id(id).size_full().overflow_y_scrollbar().child(
         div()
             .w_full()

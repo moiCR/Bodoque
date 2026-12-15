@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use gpui_kit::component::TitleBar;
+use gpui_kit::{WindowBounds, px, size};
 use gpui_pages::{ApplicationExt, PageManager, PagesConfig, include_pages};
 use serde::Deserialize;
 
@@ -8,6 +9,7 @@ pub mod api;
 pub mod assets;
 pub mod auth;
 pub mod components;
+pub mod state;
 pub mod ui;
 
 #[rustfmt::skip]
@@ -48,6 +50,7 @@ fn main() {
         ui::init(cx);
         api::init(cx);
         auth::init(cx);
+        state::init(cx);
 
         let read_creds = cx.read_credentials(auth::CREDENTIAL_KEY);
         cx.spawn(async move |cx| {
@@ -63,7 +66,11 @@ fn main() {
                 }
 
                 let initial_path = if cx.is_authenticated() { "/" } else { "/login" };
-                match gpui_kit::open_window(TitleBar::window_options(), cx, move |window, cx| {
+                let mut window_options = TitleBar::window_options();
+                window_options.window_bounds =
+                    Some(WindowBounds::centered(None, size(px(1280.), px(720.)), cx));
+
+                match gpui_kit::open_window(window_options, cx, move |window, cx| {
                     PageManager::mount_with_config(PAGE_ROUTES, initial_path, config, window, cx)
                         .expect("failed to mount pages")
                 }) {
@@ -84,7 +91,9 @@ fn main() {
                 if let Ok(res) = api.get("/auth/me").await {
                     if res.status().as_u16() == 401 {
                         cx.update(|cx| {
+                            use crate::state::CustomerManagerExt as _;
                             cx.logout();
+                            cx.customer_manager().clear();
                             manager.update(cx, |m, cx| {
                                 let _ = m.replace("/login", cx);
                             });

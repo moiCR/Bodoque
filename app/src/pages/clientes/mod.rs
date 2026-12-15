@@ -1,12 +1,13 @@
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::{Entity, Task, px};
+use gpui_kit::{App, Entity, Task, px};
 use gpui_pages::prelude::*;
 
 use crate::api::ApiExt;
 use crate::api::customers::{Customer, list_customers};
 use crate::components::page::page_container;
+use crate::state::CustomerManagerExt;
 
 mod card;
 mod header;
@@ -47,9 +48,13 @@ impl ClientesPage {
         let query = self.search_query(cx);
         let include_inactive = self.include_inactive;
         let api = cx.api();
+        let manager = cx.customer_manager();
 
         cx.spawn_in(window, async move |this, cx| {
             let result = list_customers(&api, &query, include_inactive).await;
+            if let Ok(ref list) = result {
+                manager.sync_from_list(list);
+            }
             let _ = this.update_in(cx, |page, _window, cx| {
                 if page.request_seq != seq {
                     return;
@@ -93,15 +98,30 @@ impl ClientesPage {
     }
 }
 
-impl Page for ClientesPage {
-    fn new(_: &mut Context<Self>) -> Self {
+impl AsyncPage for ClientesPage {
+    type Data = Vec<Customer>;
+    type Error = String;
+
+    fn load(_params: RouteParams, cx: &mut App) -> Task<Result<Self::Data, Self::Error>> {
+        let api = cx.api();
+        let manager = cx.customer_manager();
+        cx.spawn(async move |_| {
+            let result = list_customers(&api, "", false).await;
+            if let Ok(ref list) = result {
+                manager.sync_from_list(list);
+            }
+            result
+        })
+    }
+
+    fn new(customers: Self::Data, cx: &mut Context<Self>) -> Self {
         Self {
-            customers: Vec::new(),
-            loading: true,
+            customers,
+            loading: false,
             error: None,
             include_inactive: false,
             request_seq: 0,
-            list_anim_at: None,
+            list_anim_at: Some(cx.background_executor().now()),
             search_input: None,
             _search_subscriptions: Vec::new(),
             debounce_task: None,
@@ -140,7 +160,6 @@ impl Page for ClientesPage {
 
         self.search_input = Some(search_input);
         self._search_subscriptions.push(sub);
-        self.fetch_customers(window, cx);
     }
 
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -150,9 +169,9 @@ impl Page for ClientesPage {
         let header = header::render_header(self, cx);
         let controls = header::render_controls(self, has_query, window, cx);
         let (list_body, list_anim_running) = list::render_list(self, now, has_query, window, cx);
-        let (modal_overlay, modal_anim_running) = modal::render_modal(self, now, window, cx);
+        let modal_overlay = modal::render_modal(self, window, cx);
 
-        if (list_anim_running || modal_anim_running) && !cx.reduce_motion() {
+        if list_anim_running && !cx.reduce_motion() {
             window.request_animation_frame();
         }
 

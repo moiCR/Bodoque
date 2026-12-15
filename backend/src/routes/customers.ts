@@ -11,6 +11,7 @@ import {
   uuidParamSchema,
 } from "../lib/validation";
 import { requireAuth, type AuthVariables } from "../middleware/session";
+import { createCustomerBillingRoutes } from "./customer-billing";
 
 export interface CustomerRecord {
   id: string;
@@ -43,14 +44,33 @@ function toCents(val: string | number | null | undefined): number {
   return Math.round(num * 100);
 }
 
-export function computeCustomerStats(invoices: InvoiceStatsInput[]): {
+export interface UninvoicedPurchaseStatsInput {
+  quantity: number;
+  lineTotal: string | number;
+  paidAmount: string | number;
+}
+
+export function computeCustomerStats(
+  invoices: InvoiceStatsInput[],
+  uninvoicedPurchases: number | UninvoicedPurchaseStatsInput[] = [],
+): {
   productsCount: number;
   totalPaid: string;
   totalOwed: string;
 } {
-  let productsCount = 0;
+  let productsCount = typeof uninvoicedPurchases === "number" ? uninvoicedPurchases : 0;
   let totalBilledCents = 0;
   let totalPaidCents = 0;
+
+  if (Array.isArray(uninvoicedPurchases)) {
+    for (const purchase of uninvoicedPurchases) {
+      productsCount += purchase.quantity;
+      const lineCents = Math.max(0, toCents(purchase.lineTotal));
+      const paidCents = Math.min(lineCents, Math.max(0, toCents(purchase.paidAmount)));
+      totalBilledCents += lineCents;
+      totalPaidCents += paidCents;
+    }
+  }
 
   for (const inv of invoices) {
     totalBilledCents += toCents(inv.total);
@@ -141,14 +161,19 @@ const defaultCustomerRepo: CustomerRepo = {
           .include("items", (items) => items.sum("quantity"))
           .include("payments", (payments) => payments.sum("amount")),
       )
+      .include("purchases", (p) =>
+        p
+          .select("quantity", "lineTotal", "paidAmount")
+          .where((item) => item.invoiceId.isNull()),
+      )
       .orderBy((c) => c.name.asc())
       .limit(limit)
       .offset(offset)
       .all();
 
-    return rows.map(({ invoices, ...rest }) => ({
+    return rows.map(({ invoices, purchases, ...rest }) => ({
       ...rest,
-      ...computeCustomerStats(invoices),
+      ...computeCustomerStats(invoices, purchases),
     }));
   },
 
@@ -162,13 +187,18 @@ const defaultCustomerRepo: CustomerRepo = {
           .include("items", (items) => items.sum("quantity"))
           .include("payments", (payments) => payments.sum("amount")),
       )
+      .include("purchases", (p) =>
+        p
+          .select("quantity", "lineTotal", "paidAmount")
+          .where((item) => item.invoiceId.isNull()),
+      )
       .first();
 
     if (!row) return null;
-    const { invoices, ...rest } = row;
+    const { invoices, purchases, ...rest } = row;
     return {
       ...rest,
-      ...computeCustomerStats(invoices),
+      ...computeCustomerStats(invoices, purchases),
     };
   },
 
@@ -346,6 +376,8 @@ export function createCustomerRoutes(deps?: {
     }
     return c.json({ customer });
   });
+
+  router.route("/", createCustomerBillingRoutes({ requireAuth: authMiddleware }));
 
   return router;
 }

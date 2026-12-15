@@ -492,5 +492,16 @@ describe("periods routes", () => {
       totalPaid: "3000.00",
       totalOwed: "0.00",
     });
+
+    expect(
+      computeCustomerStats(
+        [{ total: "5000.00", items: 1, payments: "5000.00" }],
+        [{ quantity: 2, lineTotal: "8000.00", paidAmount: "2500.00" }],
+      ),
+    ).toEqual({
+      productsCount: 3,
+      totalPaid: "7500.00",
+      totalOwed: "5500.00",
+    });
   });
 });

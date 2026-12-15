@@ -26,7 +26,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             s
         }
         _ if is_release => {
-            panic!("APP_SECRET must be set via environment variable or app/.env for release builds");
+            panic!(
+                "APP_SECRET must be set via environment variable or app/.env for release builds"
+            );
         }
         _ => {
             println!(
