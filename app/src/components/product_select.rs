@@ -218,21 +218,22 @@ pub fn render_product_search_select(
                 window,
                 cx,
             );
-            let alpha: f32 = transition(
+            let alpha_px: f32 = transition(
                 ElementId::NamedInteger("product-combo-alpha".into(), props.instance_id),
-                px(if props.open { 1.0 } else { 0.0 }),
+                px(if props.open { 1000.0 } else { 0.0 }),
                 Transition::new(Duration::from_millis(if props.open { 210 } else { 110 })),
                 window,
                 cx,
             )
             .into();
+            let alpha = (alpha_px / 1000.0).clamp(0.0, 1.0);
             (
                 h.max(FIELD_HEIGHT),
                 animated_border,
                 animated_bg,
                 animated_label_fg,
-                alpha.clamp(0.0, 1.0),
-                alpha.clamp(0.0, 1.0),
+                alpha,
+                alpha,
             )
         };
 

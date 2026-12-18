@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{Entity, Focusable as _};
 use gpui_pages::prelude::*;
@@ -44,6 +46,9 @@ pub struct UserFormState {
 pub struct DockSettingsState {
     pub open: bool,
     pub view: SettingsView,
+    pub morph_changed_at: Option<Instant>,
+    pub view_changed_at: Option<Instant>,
+    pub view_direction: f32,
     pub profile_form: Option<ProfileFormState>,
     pub user_form: Option<UserFormState>,
     pub users_loading: bool,
@@ -96,38 +101,50 @@ impl DockSettingsState {
     pub fn reset(&mut self) {
         self.open = false;
         self.view = SettingsView::Menu;
+        self.morph_changed_at = None;
+        self.view_changed_at = None;
+        self.view_direction = 1.0;
         self.profile_form = None;
         self.user_form = None;
         self.users_loading = false;
         self.users_error = None;
     }
 
-    pub fn open_menu(&mut self) {
+    pub fn open_menu(&mut self, now: Instant) {
         self.open = true;
         self.view = SettingsView::Menu;
+        self.morph_changed_at = Some(now);
+        self.view_changed_at = None;
+        self.view_direction = 1.0;
         self.profile_form = None;
         self.user_form = None;
     }
 
-    pub fn close(&mut self) {
+    pub fn close(&mut self, now: Instant) {
+        if !self.open {
+            return;
+        }
         self.open = false;
-        self.profile_form = None;
-        self.user_form = None;
+        self.morph_changed_at = Some(now);
     }
 
-    pub fn go_back(&mut self) {
+    pub fn go_back(&mut self, now: Instant) {
         match self.view {
             SettingsView::UserForm => {
                 self.user_form = None;
                 self.view = SettingsView::Users;
+                self.view_changed_at = Some(now);
+                self.view_direction = -1.0;
             }
             SettingsView::Profile | SettingsView::Users => {
                 self.profile_form = None;
                 self.user_form = None;
                 self.view = SettingsView::Menu;
+                self.view_changed_at = Some(now);
+                self.view_direction = -1.0;
             }
             SettingsView::Menu => {
-                self.close();
+                self.close(now);
             }
         }
     }
@@ -173,6 +190,8 @@ impl DockSettingsState {
         });
         self.open = true;
         self.view = SettingsView::Profile;
+        self.view_changed_at = Some(cx.background_executor().now());
+        self.view_direction = 1.0;
         cx.notify();
     }
 
@@ -259,6 +278,8 @@ impl DockSettingsState {
                     }
                     layout.dock_settings.profile_form = None;
                     layout.dock_settings.view = SettingsView::Menu;
+                    layout.dock_settings.view_changed_at = Some(cx.background_executor().now());
+                    layout.dock_settings.view_direction = -1.0;
                     cx.send_notification(
                         NotificationType::Success,
                         "Perfil actualizado",
@@ -289,6 +310,8 @@ impl DockSettingsState {
         }
         self.open = true;
         self.view = SettingsView::Users;
+        self.view_changed_at = Some(cx.background_executor().now());
+        self.view_direction = 1.0;
         if !cx.user_manager().has_loaded() && !self.users_loading {
             self.fetch_users(cx);
         } else {
@@ -400,6 +423,8 @@ impl DockSettingsState {
             _subscriptions: subs,
         });
         self.view = SettingsView::UserForm;
+        self.view_changed_at = Some(cx.background_executor().now());
+        self.view_direction = 1.0;
         cx.notify();
     }
 
@@ -506,6 +531,8 @@ impl DockSettingsState {
                     user_manager.upsert_user(saved);
                     layout.dock_settings.user_form = None;
                     layout.dock_settings.view = SettingsView::Users;
+                    layout.dock_settings.view_changed_at = Some(cx.background_executor().now());
+                    layout.dock_settings.view_direction = -1.0;
                     cx.send_notification(
                         NotificationType::Success,
                         if was_edit {

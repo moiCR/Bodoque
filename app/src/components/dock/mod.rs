@@ -1,7 +1,7 @@
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui_kit::base::{Spring, Transition, spring, transition};
+use gpui_kit::base::{Spring, spring};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
     AnyElement, BoxShadow, ElementId, InteractiveElement, black, linear_color_stop,
@@ -24,8 +24,9 @@ pub use items::{NAV_ITEMS, NavItem, active_nav_index};
 pub use motion::{
     DOCK_BALL_RADIUS, DOCK_BALL_SIZE, DOCK_EXPANDED_RADIUS, DOCK_EXPANDED_WIDTH, DOCK_HEIGHT,
     DOCK_PADDING, DockEntranceFrame, DockItemAnim, ICON_SIZE, ISLAND_RADIUS, ITEM_GAP, ITEM_RADIUS,
-    ITEM_SIZE, ITEM_STRIDE, SettingsView, TOTAL_ENTER_MS, indicator_rect, island_target_size,
-    sample_entrance,
+    ITEM_SIZE, ITEM_STRIDE, MORPH_CLOSE_MS, MORPH_OPEN_MS, SettingsView, TOTAL_ENTER_MS,
+    VIEW_TRANSITION_MS, indicator_rect, island_target_size, sample_entrance, sample_island_morph,
+    sample_view_transition,
 };
 pub use settings_state::DockSettingsState;
 
@@ -45,7 +46,16 @@ pub(crate) fn render_dock_overlay(
     window: &mut Window,
     cx: &mut Context<RootLayout>,
 ) -> (Option<AnyElement>, AnyElement) {
-    let (settings_open, settings_view, profile_props, users_props, user_form_props) = {
+    let (
+        settings_open,
+        settings_view,
+        morph_changed_at,
+        view_changed_at,
+        view_direction,
+        profile_props,
+        users_props,
+        user_form_props,
+    ) = {
         let ds = dock_settings;
         let profile_props = ds.profile_form.as_ref().map(|f| ProfileViewProps {
             name_input: f.name_input.clone(),
@@ -74,6 +84,9 @@ pub(crate) fn render_dock_overlay(
         (
             ds.open,
             ds.view,
+            ds.morph_changed_at,
+            ds.view_changed_at,
+            ds.view_direction,
             profile_props,
             users_props,
             user_form_props,
@@ -84,29 +97,51 @@ pub(crate) fn render_dock_overlay(
     let viewport_h = f32::from(window.viewport_size().height);
     let (target_w, target_h, target_r) =
         island_target_size(settings_open, settings_view, is_admin, viewport_h);
+    let (panel_w, panel_h, _) = island_target_size(true, settings_view, is_admin, viewport_h);
 
+    let now = cx.background_executor().now();
     let reduce_motion = cx.reduce_motion();
     let elapsed_ms = if reduce_motion {
         TOTAL_ENTER_MS
     } else {
         entered_at
-            .map(|start| {
-                cx.background_executor()
-                    .now()
-                    .saturating_duration_since(start)
-                    .as_secs_f32()
-                    * 1000.0
-            })
+            .map(|start| now.saturating_duration_since(start).as_secs_f32() * 1000.0)
             .unwrap_or(TOTAL_ENTER_MS)
     };
 
+    let morph_elapsed_ms = if reduce_motion {
+        if settings_open {
+            MORPH_OPEN_MS
+        } else {
+            MORPH_CLOSE_MS
+        }
+    } else {
+        morph_changed_at
+            .map(|start| now.saturating_duration_since(start).as_secs_f32() * 1000.0)
+            .unwrap_or(if settings_open {
+                MORPH_OPEN_MS
+            } else {
+                MORPH_CLOSE_MS
+            })
+    };
+
+    let view_elapsed_ms = if reduce_motion {
+        VIEW_TRANSITION_MS
+    } else {
+        view_changed_at
+            .map(|start| now.saturating_duration_since(start).as_secs_f32() * 1000.0)
+            .unwrap_or(VIEW_TRANSITION_MS)
+    };
+
     let frame = sample_entrance(elapsed_ms, ENTRANCE_SLOT_COUNT);
-    if !frame.finished && !reduce_motion {
+    let morph = sample_island_morph(settings_open, morph_elapsed_ms);
+    let view_anim = sample_view_transition(view_elapsed_ms, view_direction);
+    if (!frame.finished || !morph.finished || !view_anim.finished) && !reduce_motion {
         window.request_animation_frame();
     }
 
-    let morph_spring = Spring::new(Duration::from_millis(420))
-        .with_damping(0.82)
+    let morph_spring = Spring::new(Duration::from_millis(400))
+        .with_damping(0.84)
         .with_epsilon(0.25);
 
     let (shell_w, shell_h, shell_r, scrim_alpha, dock_alpha, panel_alpha) = if !frame.finished {
@@ -139,37 +174,13 @@ pub(crate) fn render_dock_overlay(
             &mut *cx,
         )
         .into();
-        let scrim: f32 = transition(
-            ElementId::NamedInteger("bodoque-island-scrim".into(), dock_epoch),
-            px(if settings_open { 1.0 } else { 0.0 }),
-            Transition::new(Duration::from_millis(240)),
-            window,
-            &mut *cx,
-        )
-        .into();
-        let dock_a: f32 = transition(
-            ElementId::NamedInteger("bodoque-island-dock-alpha".into(), dock_epoch),
-            px(if settings_open { 0.0 } else { 1.0 }),
-            Transition::new(Duration::from_millis(if settings_open { 120 } else { 220 })),
-            window,
-            &mut *cx,
-        )
-        .into();
-        let panel_a: f32 = transition(
-            ElementId::NamedInteger("bodoque-island-panel-alpha".into(), dock_epoch),
-            px(if settings_open { 1.0 } else { 0.0 }),
-            Transition::new(Duration::from_millis(if settings_open { 260 } else { 120 })),
-            window,
-            &mut *cx,
-        )
-        .into();
         (
             w.max(DOCK_BALL_SIZE),
             h.max(DOCK_HEIGHT),
             r.clamp(12.0, 36.0),
-            scrim.clamp(0.0, 1.0),
-            dock_a.clamp(0.0, 1.0),
-            panel_a.clamp(0.0, 1.0),
+            morph.scrim_alpha,
+            morph.dock_alpha,
+            morph.panel_alpha,
         )
     };
 
@@ -196,7 +207,9 @@ pub(crate) fn render_dock_overlay(
     };
 
     let on_open_settings = Rc::new(cx.listener(|layout, _, _, cx| {
-        layout.dock_settings.open_menu();
+        layout
+            .dock_settings
+            .open_menu(cx.background_executor().now());
         cx.notify();
     }));
 
@@ -225,7 +238,7 @@ pub(crate) fn render_dock_overlay(
     let dock_layer = (dock_alpha > 0.01).then(|| {
         div()
             .absolute()
-            .bottom_0()
+            .bottom(px(-morph.dock_offset_y))
             .w(px(DOCK_EXPANDED_WIDTH))
             .h(px(DOCK_HEIGHT))
             .p(px(DOCK_PADDING))
@@ -254,10 +267,11 @@ pub(crate) fn render_dock_overlay(
 
         div()
             .absolute()
-            .bottom_0()
-            .w(px(target_w))
-            .h(px(target_h))
-            .opacity(panel_alpha)
+            .bottom(px(-morph.panel_offset_y))
+            .left(px(view_anim.offset_x))
+            .w(px(panel_w))
+            .h(px(panel_h))
+            .opacity((panel_alpha * view_anim.opacity).clamp(0.0, 1.0))
             .child(content)
     });
 
@@ -359,7 +373,7 @@ pub(crate) fn render_dock_overlay(
             .bg(black().opacity(0.42 * scrim_alpha))
             .cursor_default()
             .on_click(cx.listener(|layout, _, _, cx| {
-                layout.dock_settings.close();
+                layout.dock_settings.close(cx.background_executor().now());
                 cx.notify();
             }))
             .into_any_element()

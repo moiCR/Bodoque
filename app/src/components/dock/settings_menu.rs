@@ -22,14 +22,13 @@ fn user_initials(name: &str) -> String {
     }
 }
 
-struct MenuRowStyle {
+struct GroupRowStyle {
     is_dark: bool,
-    border: Hsla,
     title_fg: Hsla,
     muted_fg: Hsla,
 }
 
-struct MenuRowSpec {
+struct GroupRowSpec {
     id: &'static str,
     icon_path: &'static str,
     icon_tint: Hsla,
@@ -38,27 +37,25 @@ struct MenuRowSpec {
     trailing: AnyElement,
 }
 
-fn menu_row(spec: MenuRowSpec, style: &MenuRowStyle) -> Stateful<Div> {
+fn grouped_row(spec: GroupRowSpec, style: &GroupRowStyle) -> Stateful<Div> {
     let hover_bg = if style.is_dark {
-        white().opacity(0.06)
+        white().opacity(0.055)
     } else {
-        black().opacity(0.04)
+        black().opacity(0.035)
     };
     div()
         .id(spec.id)
         .w_full()
-        .px(px(12.))
+        .min_h(px(58.))
+        .px(px(14.))
         .py(px(10.))
-        .rounded(px(16.))
-        .border_1()
-        .border_color(style.border.opacity(0.45))
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg))
         .flex()
         .flex_row()
         .items_center()
         .justify_between()
-        .gap(px(10.))
+        .gap(px(12.))
         .child(
             div()
                 .min_w_0()
@@ -66,13 +63,13 @@ fn menu_row(spec: MenuRowSpec, style: &MenuRowStyle) -> Stateful<Div> {
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(10.))
+                .gap(px(12.))
                 .child(
                     div()
                         .flex_shrink_0()
                         .size(px(34.))
-                        .rounded(px(11.))
-                        .bg(spec.icon_tint.opacity(0.14))
+                        .rounded(px(10.))
+                        .bg(spec.icon_tint.opacity(0.16))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -150,9 +147,10 @@ pub(super) fn render_settings_menu(cx: &mut Context<RootLayout>) -> AnyElement {
             div()
                 .flex()
                 .flex_col()
+                .gap(px(1.))
                 .child(
                     div()
-                        .text_base()
+                        .text_lg()
                         .font_semibold()
                         .text_color(title_fg)
                         .child("Ajustes"),
@@ -161,7 +159,7 @@ pub(super) fn render_settings_menu(cx: &mut Context<RootLayout>) -> AnyElement {
                     div()
                         .text_xs()
                         .text_color(muted_fg)
-                        .child("Cuenta, tema y acceso"),
+                        .child("Cuenta y preferencias"),
                 ),
         )
         .child(
@@ -172,32 +170,44 @@ pub(super) fn render_settings_menu(cx: &mut Context<RootLayout>) -> AnyElement {
                 .icon_size(px(15.))
                 .tooltip("Cerrar")
                 .on_click(cx.listener(|layout, _, _, cx| {
-                    layout.dock_settings.close();
+                    layout.dock_settings.close(cx.background_executor().now());
                     cx.notify();
                 })),
         );
 
+    let subtle_surface = if is_dark {
+        white().opacity(0.04)
+    } else {
+        black().opacity(0.025)
+    };
+    let subtle_rim = if is_dark {
+        white().opacity(0.07)
+    } else {
+        border.opacity(0.55)
+    };
+    let hairline = if is_dark {
+        white().opacity(0.065)
+    } else {
+        border.opacity(0.45)
+    };
+
     let user_card = div()
         .w_full()
-        .px(px(12.))
-        .py(px(10.))
-        .rounded(px(16.))
-        .bg(if is_dark {
-            white().opacity(0.04)
-        } else {
-            black().opacity(0.03)
-        })
+        .px(px(14.))
+        .py(px(12.))
+        .rounded(px(18.))
+        .bg(subtle_surface)
         .border_1()
-        .border_color(border.opacity(0.5))
+        .border_color(subtle_rim)
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(10.))
+        .gap(px(12.))
         .child(
             div()
                 .flex_shrink_0()
-                .size(px(38.))
-                .rounded(px(12.))
+                .size(px(40.))
+                .rounded_full()
                 .bg(primary.opacity(0.22))
                 .flex()
                 .items_center()
@@ -228,11 +238,11 @@ pub(super) fn render_settings_menu(cx: &mut Context<RootLayout>) -> AnyElement {
             div()
                 .flex_shrink_0()
                 .px(px(8.))
-                .py(px(2.))
+                .py(px(2.5))
                 .rounded(px(999.))
                 .bg(accent.opacity(0.15))
                 .text_xs()
-                .font_medium()
+                .font_semibold()
                 .text_color(accent)
                 .child(role_label),
         );
@@ -248,25 +258,25 @@ pub(super) fn render_settings_menu(cx: &mut Context<RootLayout>) -> AnyElement {
         "icons/sun.svg"
     };
     let theme_pill = div()
-        .px(px(9.))
-        .py(px(3.))
+        .flex_shrink_0()
+        .px(px(10.))
+        .py(px(4.))
         .rounded(px(999.))
-        .bg(accent.opacity(0.14))
+        .bg(accent.opacity(0.15))
         .text_xs()
-        .font_medium()
+        .font_semibold()
         .text_color(accent)
         .child(if is_dark { "Oscuro" } else { "Claro" })
         .into_any_element();
 
-    let row_style = MenuRowStyle {
+    let row_style = GroupRowStyle {
         is_dark,
-        border,
         title_fg,
         muted_fg,
     };
 
-    let theme_row = menu_row(
-        MenuRowSpec {
+    let theme_row = grouped_row(
+        GroupRowSpec {
             id: "island-theme-toggle",
             icon_path: theme_icon,
             icon_tint: accent,
@@ -280,8 +290,8 @@ pub(super) fn render_settings_menu(cx: &mut Context<RootLayout>) -> AnyElement {
         cx.toggle_theme_mode();
     });
 
-    let profile_row = menu_row(
-        MenuRowSpec {
+    let profile_row = grouped_row(
+        GroupRowSpec {
             id: "island-open-profile",
             icon_path: "icons/pencil.svg",
             icon_tint: accent,
@@ -299,35 +309,57 @@ pub(super) fn render_settings_menu(cx: &mut Context<RootLayout>) -> AnyElement {
         layout.dock_settings.open_profile(window, cx);
     }));
 
-    let users_row = is_admin.then(|| {
-        menu_row(
-            MenuRowSpec {
-                id: "island-open-users",
-                icon_path: "icons/user.svg",
-                icon_tint: warning,
-                title: "Gestionar usuarios",
-                subtitle: "Crear, editar roles y desactivar cuentas",
-                trailing: svg()
-                    .path("icons/chevron-right.svg")
-                    .size(px(15.))
-                    .text_color(muted_fg)
-                    .into_any_element(),
-            },
-            &row_style,
-        )
-        .on_click(cx.listener(|layout, _, _, cx| {
-            layout.dock_settings.open_users(cx);
-        }))
+    let users_section = is_admin.then(|| {
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .child(div().mx(px(14.)).h(px(1.)).bg(hairline))
+            .child(
+                grouped_row(
+                    GroupRowSpec {
+                        id: "island-open-users",
+                        icon_path: "icons/user.svg",
+                        icon_tint: warning,
+                        title: "Gestionar usuarios",
+                        subtitle: "Crear, editar roles y desactivar cuentas",
+                        trailing: svg()
+                            .path("icons/chevron-right.svg")
+                            .size(px(15.))
+                            .text_color(muted_fg)
+                            .into_any_element(),
+                    },
+                    &row_style,
+                )
+                .on_click(cx.listener(|layout, _, _, cx| {
+                    layout.dock_settings.open_users(cx);
+                })),
+            )
     });
+
+    let grouped_panel = div()
+        .w_full()
+        .rounded(px(18.))
+        .bg(subtle_surface)
+        .border_1()
+        .border_color(subtle_rim)
+        .overflow_hidden()
+        .flex()
+        .flex_col()
+        .child(theme_row)
+        .child(div().mx(px(14.)).h(px(1.)).bg(hairline))
+        .child(profile_row)
+        .children(users_section);
 
     let logout_btn = div()
         .id("island-logout-btn")
+        .flex_shrink_0()
         .w_full()
-        .h(px(40.))
-        .rounded(px(999.))
-        .bg(danger.opacity(0.14))
+        .h(px(42.))
+        .rounded(px(16.))
+        .bg(danger.opacity(0.13))
         .border_1()
-        .border_color(danger.opacity(0.28))
+        .border_color(danger.opacity(0.24))
         .cursor_pointer()
         .hover(move |s| s.bg(danger.opacity(0.22)))
         .flex()
@@ -351,22 +383,20 @@ pub(super) fn render_settings_menu(cx: &mut Context<RootLayout>) -> AnyElement {
 
     div()
         .size_full()
-        .p(px(18.))
+        .p(px(20.))
         .flex()
         .flex_col()
         .justify_between()
-        .gap(px(10.))
+        .gap(px(14.))
         .child(
             div()
                 .w_full()
                 .flex()
                 .flex_col()
-                .gap(px(10.))
+                .gap(px(14.))
                 .child(header)
                 .child(user_card)
-                .child(theme_row)
-                .child(profile_row)
-                .children(users_row),
+                .child(grouped_panel),
         )
         .child(logout_btn)
         .into_any_element()

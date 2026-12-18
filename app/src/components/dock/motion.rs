@@ -171,6 +171,110 @@ pub enum SettingsView {
 }
 
 pub const ISLAND_RADIUS: f32 = 28.0;
+pub const MORPH_OPEN_MS: f32 = 380.0;
+pub const MORPH_CLOSE_MS: f32 = 340.0;
+pub const VIEW_TRANSITION_MS: f32 = 240.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct IslandMorphFrame {
+    pub scrim_alpha: f32,
+    pub dock_alpha: f32,
+    pub dock_offset_y: f32,
+    pub panel_alpha: f32,
+    pub panel_offset_y: f32,
+    pub finished: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewTransitionFrame {
+    pub opacity: f32,
+    pub offset_x: f32,
+    pub finished: bool,
+}
+
+pub fn sample_island_morph(open: bool, elapsed_ms: f32) -> IslandMorphFrame {
+    let elapsed = elapsed_ms.max(0.0);
+    if open {
+        let finished = elapsed >= MORPH_OPEN_MS;
+        let scrim_alpha = if finished {
+            1.0
+        } else {
+            ease_out_cubic((elapsed / 240.0).clamp(0.0, 1.0))
+        };
+        let dock_t = ease_out_cubic((elapsed / 115.0).clamp(0.0, 1.0));
+        let dock_alpha = if finished { 0.0 } else { 1.0 - dock_t };
+        let dock_offset_y = if finished { 6.0 } else { 6.0 * dock_t };
+        let panel_alpha = if finished {
+            1.0
+        } else if elapsed <= 95.0 {
+            0.0
+        } else {
+            ease_out_cubic(((elapsed - 95.0) / 250.0).clamp(0.0, 1.0))
+        };
+        let panel_move = if finished {
+            1.0
+        } else if elapsed <= 95.0 {
+            0.0
+        } else {
+            ease_out_cubic(((elapsed - 95.0) / 270.0).clamp(0.0, 1.0))
+        };
+        let panel_offset_y = 14.0 * (1.0 - panel_move);
+        IslandMorphFrame {
+            scrim_alpha,
+            dock_alpha,
+            dock_offset_y,
+            panel_alpha,
+            panel_offset_y,
+            finished,
+        }
+    } else {
+        let finished = elapsed >= MORPH_CLOSE_MS;
+        let scrim_alpha = if finished {
+            0.0
+        } else {
+            1.0 - ease_out_cubic((elapsed / 220.0).clamp(0.0, 1.0))
+        };
+        let panel_t = ease_out_cubic((elapsed / 130.0).clamp(0.0, 1.0));
+        let panel_alpha = if finished { 0.0 } else { 1.0 - panel_t };
+        let panel_offset_y = if finished { 10.0 } else { 10.0 * panel_t };
+        let dock_t = if finished {
+            1.0
+        } else if elapsed <= 140.0 {
+            0.0
+        } else {
+            ease_out_cubic(((elapsed - 140.0) / 180.0).clamp(0.0, 1.0))
+        };
+        let dock_alpha = dock_t;
+        let dock_offset_y = 6.0 * (1.0 - dock_t);
+        IslandMorphFrame {
+            scrim_alpha,
+            dock_alpha,
+            dock_offset_y,
+            panel_alpha,
+            panel_offset_y,
+            finished,
+        }
+    }
+}
+
+pub fn sample_view_transition(elapsed_ms: f32, direction: f32) -> ViewTransitionFrame {
+    let elapsed = elapsed_ms.max(0.0);
+    let finished = elapsed >= VIEW_TRANSITION_MS;
+    if finished {
+        return ViewTransitionFrame {
+            opacity: 1.0,
+            offset_x: 0.0,
+            finished: true,
+        };
+    }
+    let opacity = ease_out_cubic((elapsed / 220.0).clamp(0.0, 1.0));
+    let move_t = ease_out_cubic((elapsed / VIEW_TRANSITION_MS).clamp(0.0, 1.0));
+    ViewTransitionFrame {
+        opacity,
+        offset_x: 16.0 * direction * (1.0 - move_t),
+        finished: false,
+    }
+}
 
 pub fn island_target_size(
     open: bool,
@@ -183,10 +287,10 @@ pub fn island_target_size(
     }
     let max_h = (viewport_height - 96.0).max(260.0);
     let (w, h): (f32, f32) = match view {
-        SettingsView::Menu => (396.0, if is_admin { 368.0 } else { 316.0 }),
-        SettingsView::Profile => (444.0, 504.0),
-        SettingsView::Users => (504.0, 500.0),
-        SettingsView::UserForm => (454.0, 524.0),
+        SettingsView::Menu => (404.0, if is_admin { 422.0 } else { 366.0 }),
+        SettingsView::Profile => (448.0, 516.0),
+        SettingsView::Users => (508.0, 504.0),
+        SettingsView::UserForm => (456.0, 532.0),
     };
     (w, h.min(max_h), ISLAND_RADIUS)
 }
@@ -259,9 +363,50 @@ mod tests {
         let staff_menu = island_target_size(true, SettingsView::Menu, false, 720.0);
         let admin_menu = island_target_size(true, SettingsView::Menu, true, 720.0);
         assert!(admin_menu.1 > staff_menu.1);
+        assert_eq!(admin_menu.1, 422.0);
         assert_eq!(admin_menu.2, ISLAND_RADIUS);
 
         let clamped = island_target_size(true, SettingsView::UserForm, true, 420.0);
         assert_eq!(clamped.1, 324.0);
+    }
+
+    #[test]
+    fn island_morph_choreographs_fade_and_delay_both_ways() {
+        let open_early = sample_island_morph(true, 50.0);
+        assert!(!open_early.finished);
+        assert_eq!(open_early.panel_alpha, 0.0);
+        assert!(open_early.dock_alpha < 1.0);
+
+        let open_mid = sample_island_morph(true, 200.0);
+        assert!(!open_mid.finished);
+        assert!(open_mid.panel_alpha > 0.0 && open_mid.panel_alpha < 1.0);
+        assert!(open_mid.panel_offset_y > 0.0);
+
+        let open_end = sample_island_morph(true, MORPH_OPEN_MS);
+        assert!(open_end.finished);
+        assert_eq!(open_end.panel_alpha, 1.0);
+        assert_eq!(open_end.dock_alpha, 0.0);
+        assert_eq!(open_end.scrim_alpha, 1.0);
+
+        let close_early = sample_island_morph(false, 60.0);
+        assert!(!close_early.finished);
+        assert_eq!(close_early.dock_alpha, 0.0);
+        assert!(close_early.panel_alpha < 1.0);
+
+        let close_end = sample_island_morph(false, MORPH_CLOSE_MS);
+        assert!(close_end.finished);
+        assert_eq!(close_end.panel_alpha, 0.0);
+        assert_eq!(close_end.dock_alpha, 1.0);
+        assert_eq!(close_end.scrim_alpha, 0.0);
+
+        let view_start = sample_view_transition(0.0, 1.0);
+        assert!(!view_start.finished);
+        assert_eq!(view_start.opacity, 0.0);
+        assert!(view_start.offset_x > 0.0);
+
+        let view_end = sample_view_transition(VIEW_TRANSITION_MS, -1.0);
+        assert!(view_end.finished);
+        assert_eq!(view_end.opacity, 1.0);
+        assert_eq!(view_end.offset_x, 0.0);
     }
 }

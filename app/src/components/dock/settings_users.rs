@@ -78,7 +78,7 @@ pub(super) fn render_settings_users(
                         .icon_size(px(15.))
                         .tooltip("Volver")
                         .on_click(cx.listener(|layout, _, _, cx| {
-                            layout.dock_settings.go_back();
+                            layout.dock_settings.go_back(cx.background_executor().now());
                             cx.notify();
                         })),
                 )
@@ -154,7 +154,7 @@ pub(super) fn render_settings_users(
                         .icon_size(px(15.))
                         .tooltip("Cerrar")
                         .on_click(cx.listener(|layout, _, _, cx| {
-                            layout.dock_settings.close();
+                            layout.dock_settings.close(cx.background_executor().now());
                             cx.notify();
                         })),
                 ),
@@ -421,7 +421,7 @@ pub(super) fn render_settings_user_form(
                         .tooltip("Volver")
                         .disabled(props.saving)
                         .on_click(cx.listener(|layout, _, _, cx| {
-                            layout.dock_settings.go_back();
+                            layout.dock_settings.go_back(cx.background_executor().now());
                             cx.notify();
                         })),
                 )
@@ -456,7 +456,7 @@ pub(super) fn render_settings_user_form(
                 .tooltip("Cerrar")
                 .disabled(props.saving)
                 .on_click(cx.listener(|layout, _, _, cx| {
-                    layout.dock_settings.close();
+                    layout.dock_settings.close(cx.background_executor().now());
                     cx.notify();
                 })),
         );
