@@ -39,7 +39,7 @@ const allowAuth: MiddlewareHandler<{ Variables: AuthVariables }> = async (
   await next();
 };
 
-const rejectAuth: MiddlewareHandler<{ Variables: AuthVariables }> = (c) =>
+const rejectAuth: MiddlewareHandler<{ Variables: AuthVariables }> = async (c) =>
   c.json({ error: "Unauthorized" }, 401);
 
 function makeUuid(seq: number): string {

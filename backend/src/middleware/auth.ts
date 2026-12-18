@@ -31,7 +31,7 @@ function bytesToHex(bytes: Uint8Array): string {
   return hex;
 }
 
-function hexToBytes(hex: string): Uint8Array | null {
+function hexToBytes(hex: string): Uint8Array<ArrayBuffer> | null {
   if (!HEX_64_REGEX.test(hex)) {
     return null;
   }
