@@ -20,6 +20,8 @@ mod tabs;
 use tabs::FacturasTab;
 
 pub(super) struct GlobalBatchForm {
+    pub(super) instance_id: u64,
+    pub(super) closing: bool,
     pub(super) name_input: Entity<InputState>,
     pub(super) issue_date_input: Entity<InputState>,
     pub(super) due_date_input: Entity<InputState>,
@@ -33,6 +35,8 @@ pub(super) struct GlobalBatchForm {
 }
 
 pub(super) struct GlobalPaymentForm {
+    pub(super) instance_id: u64,
+    pub(super) closing: bool,
     pub(super) customer_id: String,
     pub(super) customer_name: String,
     pub(super) invoice_id: String,

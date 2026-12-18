@@ -1,4 +1,6 @@
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, window_corner_radii};
@@ -6,7 +8,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnimationExt as _, AnyElement, App, ElementId, InteractiveElement, IntoElement, MouseButton,
     ParentElement, Pixels, RenderOnce, SharedString, SpringAnimation, SpringConfig,
-    StatefulInteractiveElement as _, Styled, Window, black, div, linear_color_stop,
+    StatefulInteractiveElement as _, Styled, Window, black, deferred, div, linear_color_stop,
     linear_gradient, px, svg, white,
 };
 
@@ -16,12 +18,19 @@ use crate::ui::UiExt;
 
 pub type ModalCloseHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 
+pub const MODAL_EXIT_DURATION: Duration = Duration::from_millis(320);
+
+static NEXT_MODAL_INSTANCE_ID: AtomicU64 = AtomicU64::new(1);
+
+pub fn next_modal_instance_id() -> u64 {
+    NEXT_MODAL_INSTANCE_ID.fetch_add(1, Ordering::Relaxed)
+}
+
 #[derive(IntoElement)]
 pub struct Modal {
     id: ElementId,
     open: bool,
     width: Option<Pixels>,
-    max_height: Option<Pixels>,
     title: Option<SharedString>,
     icon_path: Option<SharedString>,
     on_close: Option<ModalCloseHandler>,
@@ -35,7 +44,6 @@ impl Modal {
             id: id.into(),
             open: false,
             width: None,
-            max_height: None,
             title: None,
             icon_path: None,
             on_close: None,
@@ -51,11 +59,6 @@ impl Modal {
 
     pub fn width(mut self, width: impl Into<Pixels>) -> Self {
         self.width = Some(width.into());
-        self
-    }
-
-    pub fn max_height(mut self, max_height: impl Into<Pixels>) -> Self {
-        self.max_height = Some(max_height.into());
         self
     }
 
@@ -107,30 +110,30 @@ impl RenderOnce for Modal {
         };
 
         let radii = window_corner_radii(window, cx);
-        let card_w = self.width.unwrap_or_else(|| px(520.0));
-        let card_max_h = self.max_height.unwrap_or_else(|| px(620.0));
+        let panel_w = self.width.unwrap_or_else(|| px(480.0));
         let on_close_backdrop = self.on_close.clone();
         let on_close_btn = self.on_close.clone();
+        let has_header = self.title.is_some() || self.icon_path.is_some() || on_close_btn.is_some();
+        let has_footer = self.footer.is_some();
 
         let id_str = self.id.to_string();
         let spring_id = ElementId::Name(format!("{id_str}-spring").into());
-        let card_id = ElementId::Name(format!("{id_str}-card").into());
+        let panel_id = ElementId::Name(format!("{id_str}-panel").into());
         let body_scroll_id = ElementId::Name(format!("{id_str}-scroll").into());
         let backdrop_id = ElementId::Name(format!("{id_str}-backdrop").into());
         let positioner_id = ElementId::Name(format!("{id_str}-positioner").into());
         let close_btn_id = ElementId::Name(format!("{id_str}-close").into());
 
-        let header_element = (self.title.is_some()
-            || self.icon_path.is_some()
-            || on_close_btn.is_some())
-        .then(|| {
+        let is_open = self.open;
+        let header_element = has_header.then(|| {
             let title_str = self.title.clone();
             let icon_str = self.icon_path.clone();
 
             div()
+                .flex_shrink_0()
                 .px(px(24.))
                 .pt(px(22.))
-                .pb(px(14.))
+                .pb(px(16.))
                 .flex()
                 .items_center()
                 .justify_between()
@@ -172,8 +175,10 @@ impl RenderOnce for Modal {
                         .cursor_pointer()
                         .hover(move |s| s.bg(surface_hover))
                         .tooltip(|_, cx| action_tooltip("Cerrar", cx))
-                        .on_click(move |_event, window, cx| {
-                            handler(window, cx);
+                        .when(is_open, |el| {
+                            el.on_click(move |_event, window, cx| {
+                                handler(window, cx);
+                            })
                         })
                         .child(
                             svg()
@@ -184,27 +189,43 @@ impl RenderOnce for Modal {
                 }))
         });
 
+        let header_divider = has_header.then(|| {
+            div()
+                .flex_shrink_0()
+                .w_full()
+                .h(px(1.))
+                .bg(border.opacity(0.45))
+        });
+
         let body_element = div()
             .id(body_scroll_id)
             .flex_1()
             .min_h_0()
             .overflow_y_scrollbar()
             .px(px(24.))
-            .py(px(4.))
+            .py(px(16.))
             .flex()
             .flex_col()
             .gap(px(12.))
             .children(self.children);
 
+        let footer_divider = has_footer.then(|| {
+            div()
+                .flex_shrink_0()
+                .w_full()
+                .h(px(1.))
+                .bg(border.opacity(0.45))
+        });
+
         let footer_element = self
             .footer
-            .map(|footer| div().px(px(24.)).pt(px(16.)).pb(px(22.)).child(footer));
+            .map(|footer| div().flex_shrink_0().px(px(24.)).py(px(16.)).child(footer));
 
-        let spring = SpringAnimation::new(SpringConfig::new(260.0, 26.0, 1.0))
-            .to(self.open)
+        let spring = SpringAnimation::new(SpringConfig::new(320.0, 30.0, 1.0))
+            .to(is_open)
             .from(false);
 
-        div()
+        let overlay = div()
             .id(self.id)
             .absolute()
             .inset_0()
@@ -215,19 +236,18 @@ impl RenderOnce for Modal {
                     return this.invisible();
                 }
 
-                let backdrop_alpha = phase.interpolate_clamped(0.0, 0.65);
-                let slide_y = phase.interpolate_clamped(px(60.0), px(0.0));
+                let backdrop_alpha = phase.interpolate_clamped(0.0, 0.56);
+                let slide_x = phase.interpolate_clamped(panel_w + px(32.0), px(0.0));
 
-                let card = div()
-                    .id(card_id.clone())
+                let panel = div()
+                    .id(panel_id.clone())
                     .relative()
                     .overflow_hidden()
                     .occlude()
-                    .top(slide_y)
-                    .opacity(alpha)
-                    .w(card_w)
+                    .left(slide_x)
+                    .w(panel_w)
                     .max_w_full()
-                    .max_h(card_max_h)
+                    .h_full()
                     .rounded(px(24.0))
                     .bg(linear_gradient(
                         180.0,
@@ -250,7 +270,9 @@ impl RenderOnce for Modal {
                         cx.stop_propagation();
                     })
                     .children(header_element)
+                    .children(header_divider)
                     .child(body_element)
+                    .children(footer_divider)
                     .children(footer_element);
 
                 this.visible()
@@ -271,22 +293,32 @@ impl RenderOnce for Modal {
                         div()
                             .id(positioner_id)
                             .occlude()
+                            .overflow_hidden()
                             .absolute()
                             .inset_0()
                             .size_full()
-                            .px(px(24.))
-                            .pt(px(24.))
-                            .pb(px(88.))
+                            .p(px(14.))
                             .flex()
-                            .items_center()
-                            .justify_center()
-                            .when_some(on_close_backdrop.clone(), |el, handler| {
-                                el.on_mouse_down(MouseButton::Left, move |_event, window, cx| {
-                                    handler(window, cx);
+                            .items_stretch()
+                            .justify_end()
+                            .when(is_open, |el| {
+                                el.when_some(on_close_backdrop.clone(), |el, handler| {
+                                    el.on_mouse_down(
+                                        MouseButton::Left,
+                                        move |_event, window, cx| {
+                                            handler(window, cx);
+                                        },
+                                    )
                                 })
                             })
-                            .child(card),
+                            .child(panel),
                     )
-            })
+            });
+
+        div()
+            .absolute()
+            .inset_0()
+            .size_full()
+            .child(deferred(overlay).with_priority(1))
     }
 }

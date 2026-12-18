@@ -13,8 +13,10 @@ use crate::api::invoices::{
     GenerateGlobalBatchPayload, download_batch_pdf, fetch_global_invoices, generate_global_batch,
     open_batch_pdf_for_print, preview_global_invoices, save_batch_pdf_to_downloads,
 };
+use crate::components::modal::{MODAL_EXIT_DURATION, next_modal_instance_id};
 use crate::state::{
-    CustomerManagerExt as _, InvoiceManagerExt as _, NotificationExt as _, NotificationType,
+    CustomerManagerExt as _, DashboardManagerExt as _, InvoiceManagerExt as _,
+    NotificationExt as _, NotificationType,
 };
 
 use super::tabs::FacturasTab;
@@ -101,6 +103,8 @@ impl FacturasPage {
         name_input.read(cx).focus_handle(cx).focus(window, cx);
 
         self.generate_form = Some(GlobalBatchForm {
+            instance_id: next_modal_instance_id(),
+            closing: false,
             name_input,
             issue_date_input,
             due_date_input,
@@ -215,19 +219,49 @@ impl FacturasPage {
         cx.notify();
     }
 
-    pub(super) fn close_generate_form(&mut self, cx: &mut Context<Self>) {
-        if self.generate_form.as_ref().is_some_and(|f| f.saving) {
+    pub(super) fn dismiss_generate_form(&mut self, cx: &mut Context<Self>) {
+        let Some(form) = self.generate_form.as_mut() else {
+            return;
+        };
+        if form.closing {
             return;
         }
-        self.generate_form = None;
+        form.saving = false;
+        form.closing = true;
+        let target_id = form.instance_id;
         cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(MODAL_EXIT_DURATION).await;
+            let _ = this.update(cx, |page, cx| {
+                if page
+                    .generate_form
+                    .as_ref()
+                    .is_some_and(|f| f.closing && f.instance_id == target_id)
+                {
+                    page.generate_form = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn close_generate_form(&mut self, cx: &mut Context<Self>) {
+        if self
+            .generate_form
+            .as_ref()
+            .is_some_and(|f| f.saving || f.closing)
+        {
+            return;
+        }
+        self.dismiss_generate_form(cx);
     }
 
     pub(super) fn submit_generate_batch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(form) = self.generate_form.as_ref() else {
             return;
         };
-        if form.saving || form.preview_loading {
+        if form.saving || form.closing || form.preview_loading {
             return;
         }
 
@@ -274,6 +308,7 @@ impl FacturasPage {
         let api = cx.api();
         let invoice_manager = cx.invoice_manager();
         let customer_manager = cx.customer_manager();
+        let dashboard_manager = cx.dashboard_manager();
 
         cx.spawn_in(window, async move |this, cx| {
             let result = generate_global_batch(&api, &payload).await;
@@ -283,7 +318,8 @@ impl FacturasPage {
                     let batch_name = resp.batch.name.clone();
                     invoice_manager.apply_generated_batch(resp.batch, resp.invoices);
                     customer_manager.invalidate_details(&selected_ids);
-                    page.generate_form = None;
+                    dashboard_manager.invalidate();
+                    page.dismiss_generate_form(cx);
                     page.active_tab = FacturasTab::Lotes;
                     page.selected_batch_id = None;
                     cx.send_notification(
@@ -433,6 +469,8 @@ impl FacturasPage {
         amount_input.read(cx).focus_handle(cx).focus(window, cx);
 
         self.payment_form = Some(GlobalPaymentForm {
+            instance_id: next_modal_instance_id(),
+            closing: false,
             customer_id,
             customer_name,
             invoice_id,
@@ -454,19 +492,49 @@ impl FacturasPage {
         }
     }
 
-    pub(super) fn close_payment_form(&mut self, cx: &mut Context<Self>) {
-        if self.payment_form.as_ref().is_some_and(|f| f.saving) {
+    pub(super) fn dismiss_payment_form(&mut self, cx: &mut Context<Self>) {
+        let Some(form) = self.payment_form.as_mut() else {
+            return;
+        };
+        if form.closing {
             return;
         }
-        self.payment_form = None;
+        form.saving = false;
+        form.closing = true;
+        let target_id = form.instance_id;
         cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(MODAL_EXIT_DURATION).await;
+            let _ = this.update(cx, |page, cx| {
+                if page
+                    .payment_form
+                    .as_ref()
+                    .is_some_and(|f| f.closing && f.instance_id == target_id)
+                {
+                    page.payment_form = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn close_payment_form(&mut self, cx: &mut Context<Self>) {
+        if self
+            .payment_form
+            .as_ref()
+            .is_some_and(|f| f.saving || f.closing)
+        {
+            return;
+        }
+        self.dismiss_payment_form(cx);
     }
 
     pub(super) fn submit_payment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(form) = self.payment_form.as_ref() else {
             return;
         };
-        if form.saving {
+        if form.saving || form.closing {
             return;
         }
 
@@ -506,6 +574,7 @@ impl FacturasPage {
         let api = cx.api();
         let invoice_manager = cx.invoice_manager();
         let customer_manager = cx.customer_manager();
+        let dashboard_manager = cx.dashboard_manager();
 
         cx.spawn_in(window, async move |this, cx| {
             let result = record_invoice_payment(&api, &customer_id, &invoice_id, &payload).await;
@@ -513,7 +582,8 @@ impl FacturasPage {
                 Ok(inv) => {
                     invoice_manager.update_invoice(&inv);
                     customer_manager.invalidate_detail(&customer_id);
-                    page.payment_form = None;
+                    dashboard_manager.invalidate();
+                    page.dismiss_payment_form(cx);
                     cx.send_notification(
                         NotificationType::Success,
                         "Abono registrado",

@@ -345,6 +345,7 @@ class CustomerDetailViewModel(
             when (val res = container.customersApi.updateCustomer(customerId, payload)) {
                 is ApiResult.Success -> {
                     container.customerStore.upsertCustomer(res.data)
+                    container.dashboardStore.invalidate()
                     editCustomerForm = null
                     container.notificationStore.send(
                         NotificationType.Success,
@@ -485,6 +486,7 @@ class CustomerDetailViewModel(
                 is ApiResult.Success -> {
                     container.customerStore.upsertPurchase(customerId, res.data)
                     container.customerStore.refreshCustomerAndSummary(customerId)
+                    container.dashboardStore.invalidate()
                     purchaseForm = null
                     container.notificationStore.send(
                         NotificationType.Success,
@@ -512,6 +514,7 @@ class CustomerDetailViewModel(
             when (val res = container.billingApi.togglePurchaseDelivered(customerId, item.id, next)) {
                 is ApiResult.Success -> {
                     container.customerStore.upsertPurchase(customerId, res.data)
+                    container.dashboardStore.invalidate()
                     container.notificationStore.send(
                         NotificationType.Success,
                         if (next) "Marcado como entregado" else "Marcado pendiente de entrega",
@@ -539,6 +542,7 @@ class CustomerDetailViewModel(
                 is ApiResult.Success -> {
                     container.customerStore.refreshPurchases(customerId)
                     container.customerStore.loadDetail(customerId, forceRefresh = true)
+                    container.dashboardStore.invalidate()
                     container.notificationStore.send(
                         NotificationType.Success,
                         "Compra pagada",
@@ -565,6 +569,7 @@ class CustomerDetailViewModel(
                 is ApiResult.Success -> {
                     container.customerStore.removePurchase(customerId, item.id)
                     container.customerStore.refreshCustomerAndSummary(customerId)
+                    container.dashboardStore.invalidate()
                     container.notificationStore.send(
                         NotificationType.Success,
                         "Compra eliminada",
@@ -632,6 +637,7 @@ class CustomerDetailViewModel(
                     when (val res = container.billingApi.payCustomerPurchase(customerId, target.item.id, payload)) {
                         is ApiResult.Success -> {
                             container.customerStore.loadDetail(customerId, forceRefresh = true)
+                            container.dashboardStore.invalidate()
                             paymentForm = null
                             container.notificationStore.send(
                                 NotificationType.Success,
@@ -661,6 +667,7 @@ class CustomerDetailViewModel(
                             container.customerStore.upsertInvoice(customerId, res.data)
                             container.invoiceStore.applyUpdatedInvoice(res.data)
                             container.customerStore.refreshCustomerAndSummary(customerId)
+                            container.dashboardStore.invalidate()
                             paymentForm = null
                             container.notificationStore.send(
                                 NotificationType.Success,
@@ -695,6 +702,7 @@ class CustomerDetailViewModel(
                     container.customerStore.upsertInvoice(customerId, res.data)
                     container.invoiceStore.applyUpdatedInvoice(res.data)
                     container.customerStore.refreshCustomerAndSummary(customerId)
+                    container.dashboardStore.invalidate()
                     container.notificationStore.send(
                         NotificationType.Success,
                         "Factura pagada",
@@ -761,6 +769,7 @@ class CustomerDetailViewModel(
             when (val res = container.billingApi.generateCustomerInvoice(customerId, payload)) {
                 is ApiResult.Success -> {
                     container.customerStore.loadDetail(customerId, forceRefresh = true)
+                    container.dashboardStore.invalidate()
                     generateInvoiceForm = null
                     container.notificationStore.send(
                         NotificationType.Success,

@@ -268,6 +268,7 @@ class InvoicesViewModel(
                     data.invoices.forEach { inv ->
                         container.customerStore.invalidateDetail(inv.customerId)
                     }
+                    container.dashboardStore.invalidate()
                     generateForm = null
                     container.notificationStore.send(
                         NotificationType.Success,
@@ -425,6 +426,7 @@ class InvoicesViewModel(
                     container.invoiceStore.applyUpdatedInvoice(res.data)
                     container.customerStore.upsertInvoice(current.invoice.customerId, res.data)
                     container.customerStore.refreshCustomerAndSummary(current.invoice.customerId)
+                    container.dashboardStore.invalidate()
                     paymentForm = null
                     container.notificationStore.send(
                         NotificationType.Success,
@@ -460,6 +462,7 @@ class InvoicesViewModel(
                     container.invoiceStore.applyUpdatedInvoice(res.data)
                     container.customerStore.upsertInvoice(invoice.customerId, res.data)
                     container.customerStore.refreshCustomerAndSummary(invoice.customerId)
+                    container.dashboardStore.invalidate()
                     container.notificationStore.send(
                         NotificationType.Success,
                         "Factura pagada",

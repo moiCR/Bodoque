@@ -5,6 +5,7 @@ pub mod field;
 pub mod icon_button;
 pub mod modal;
 pub mod page;
+pub mod product_select;
 pub mod titlebar;
 pub mod toaster;
 pub mod tooltip;

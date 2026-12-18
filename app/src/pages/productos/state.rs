@@ -7,9 +7,12 @@ use crate::api::products::{
     Product, SaveProductPayload, create_product, parse_product_price, set_product_active,
     update_product,
 };
+use crate::components::modal::{MODAL_EXIT_DURATION, next_modal_instance_id};
 use crate::state::{NotificationExt as _, NotificationType, ProductManagerExt};
 
 pub(super) struct ProductFormState {
+    pub(super) instance_id: u64,
+    pub(super) closing: bool,
     pub(super) editing_id: Option<String>,
     pub(super) editing_is_active: bool,
     pub(super) name_input: Entity<InputState>,
@@ -69,6 +72,8 @@ impl super::ProductosPage {
         name_input.read(cx).focus_handle(cx).focus(window, cx);
 
         self.form_open = Some(ProductFormState {
+            instance_id: next_modal_instance_id(),
+            closing: false,
             editing_id: None,
             editing_is_active: true,
             name_input,
@@ -126,6 +131,8 @@ impl super::ProductosPage {
         name_input.read(cx).focus_handle(cx).focus(window, cx);
 
         self.form_open = Some(ProductFormState {
+            instance_id: next_modal_instance_id(),
+            closing: false,
             editing_id: Some(product.id.clone()),
             editing_is_active: product.is_active,
             name_input,
@@ -140,19 +147,49 @@ impl super::ProductosPage {
         cx.notify();
     }
 
-    pub(super) fn close_form(&mut self, cx: &mut Context<Self>) {
-        if self.form_open.as_ref().is_some_and(|f| f.saving) {
+    pub(super) fn dismiss_form(&mut self, cx: &mut Context<Self>) {
+        let Some(form) = self.form_open.as_mut() else {
+            return;
+        };
+        if form.closing {
             return;
         }
-        self.form_open = None;
+        form.saving = false;
+        form.closing = true;
+        let target_id = form.instance_id;
         cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(MODAL_EXIT_DURATION).await;
+            let _ = this.update(cx, |page, cx| {
+                if page
+                    .form_open
+                    .as_ref()
+                    .is_some_and(|f| f.closing && f.instance_id == target_id)
+                {
+                    page.form_open = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn close_form(&mut self, cx: &mut Context<Self>) {
+        if self
+            .form_open
+            .as_ref()
+            .is_some_and(|f| f.saving || f.closing)
+        {
+            return;
+        }
+        self.dismiss_form(cx);
     }
 
     pub(super) fn submit_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(form) = self.form_open.as_ref() else {
             return;
         };
-        if form.saving {
+        if form.saving || form.closing {
             return;
         }
 
@@ -201,7 +238,7 @@ impl super::ProductosPage {
                 Ok(saved) => {
                     let saved_name = saved.name.clone();
                     manager.upsert(saved);
-                    page.form_open = None;
+                    page.dismiss_form(cx);
                     cx.send_notification(
                         NotificationType::Success,
                         if is_edit {
@@ -236,7 +273,7 @@ impl super::ProductosPage {
         let Some(id) = form.editing_id.clone() else {
             return;
         };
-        if form.saving {
+        if form.saving || form.closing {
             return;
         }
         let next_active = !form.editing_is_active;
@@ -259,7 +296,7 @@ impl super::ProductosPage {
                     };
                     let prod_name = updated.name.clone();
                     manager.upsert(updated);
-                    page.form_open = None;
+                    page.dismiss_form(cx);
                     cx.send_notification(NotificationType::Success, title, prod_name);
                     page.sync_visible_products(cx);
                 }

@@ -242,9 +242,8 @@ pub(super) fn render_generate_batch_modal(
     let entity_cancel = entity.clone();
 
     let modal = Modal::new("facturas-generate-batch-modal")
-        .open(true)
+        .open(!form.closing)
         .width(px(560.))
-        .max_height(px(660.))
         .title("Generar corte global (2×2)")
         .icon("icons/file-text.svg")
         .on_close(move |_window, cx| {
@@ -454,9 +453,8 @@ pub(super) fn render_payment_modal(
     let entity_cancel = entity.clone();
 
     let modal = Modal::new("facturas-pay-modal")
-        .open(true)
+        .open(!form.closing)
         .width(px(460.))
-        .max_height(px(580.))
         .title(format!("Abono — Factura #{invoice_num}"))
         .icon("icons/hand-coins.svg")
         .on_close(move |_window, cx| {

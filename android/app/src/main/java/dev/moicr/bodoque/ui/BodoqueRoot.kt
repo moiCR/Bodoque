@@ -1,5 +1,6 @@
 package dev.moicr.bodoque.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -45,13 +46,15 @@ import dev.moicr.bodoque.ui.screens.customerdetail.CustomerTab
 import dev.moicr.bodoque.ui.screens.customers.CustomersScreen
 import dev.moicr.bodoque.ui.screens.customers.CustomersViewModel
 import dev.moicr.bodoque.ui.screens.home.HomeScreen
+import dev.moicr.bodoque.ui.screens.home.HomeViewModel
 import dev.moicr.bodoque.ui.screens.invoices.InvoicesScreen
 import dev.moicr.bodoque.ui.screens.invoices.InvoicesViewModel
 import dev.moicr.bodoque.ui.screens.login.LoginScreen
 import dev.moicr.bodoque.ui.screens.login.LoginViewModel
 import dev.moicr.bodoque.ui.screens.products.ProductsScreen
 import dev.moicr.bodoque.ui.screens.products.ProductsViewModel
-import dev.moicr.bodoque.ui.screens.settings.SettingsSheet
+import dev.moicr.bodoque.ui.screens.settings.SettingsIslandContent
+import dev.moicr.bodoque.ui.screens.settings.SettingsViewModel
 import dev.moicr.bodoque.ui.theme.BodoqueTheme
 import kotlinx.coroutines.launch
 
@@ -139,6 +142,14 @@ private fun AuthenticatedShell(
 
     var showSettings by remember { mutableStateOf(false) }
     var customerTab by remember(state.sessionGeneration) { mutableStateOf(CustomerTab.Overview) }
+    val settingsVm: SettingsViewModel = viewModel(
+        key = "settings_${state.sessionGeneration}",
+        factory = vmFactory { SettingsViewModel(container) },
+    )
+
+    BackHandler(enabled = showSettings) {
+        settingsVm.goBack(onDismiss = { showSettings = false })
+    }
 
     val isCustomerDetail = currentRoute.startsWith("customer/")
     val activeCustomerId = backStackEntry?.arguments?.getString("customerId").orEmpty()
@@ -175,7 +186,10 @@ private fun AuthenticatedShell(
         DockMode.App(
             activeRoute = activeTopRoute,
             onNavigate = navigateTop,
-            onOpenSettings = { showSettings = true },
+            onOpenSettings = {
+                settingsVm.openMenu()
+                showSettings = true
+            },
         )
     }
 
@@ -186,10 +200,15 @@ private fun AuthenticatedShell(
             enterTransition = { fadeIn(tween(180)) },
             exitTransition = { fadeOut(tween(150)) },
         ) {
-            composable(TopRoute.Home.route) {
+            composable(TopRoute.Home.route) { entry ->
+                val vm: HomeViewModel = viewModel(
+                    viewModelStoreOwner = entry,
+                    factory = vmFactory { HomeViewModel(container) },
+                )
                 HomeScreen(
                     user = state.user,
-                    onNavigate = navigateTop,
+                    viewModel = vm,
+                    onOpenCustomer = openCustomer,
                 )
             }
 
@@ -244,25 +263,35 @@ private fun AuthenticatedShell(
         }
 
         AnimatedVisibility(
-            visible = showDock,
+            visible = showDock || showSettings,
             enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
             exit = fadeOut(tween(160)) + slideOutVertically { it / 2 },
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.fillMaxSize(),
         ) {
             FloatingDock(
                 mode = dockMode,
                 entranceKey = state.sessionGeneration,
+                settingsOpen = showSettings,
+                settingsView = settingsVm.view,
+                isAdmin = state.user.role == "admin",
+                onDismissSettings = {
+                    showSettings = false
+                    settingsVm.openMenu()
+                },
+                settingsContent = {
+                    SettingsIslandContent(
+                        user = state.user,
+                        isDark = isDark,
+                        viewModel = settingsVm,
+                        onToggleTheme = onToggleTheme,
+                        onLogout = onLogout,
+                        onDismiss = {
+                            showSettings = false
+                            settingsVm.openMenu()
+                        },
+                    )
+                },
             )
         }
-    }
-
-    if (showSettings) {
-        SettingsSheet(
-            user = state.user,
-            isDark = isDark,
-            onToggleTheme = onToggleTheme,
-            onLogout = onLogout,
-            onDismiss = { showSettings = false },
-        )
     }
 }

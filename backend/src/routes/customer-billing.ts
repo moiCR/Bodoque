@@ -43,7 +43,9 @@ export interface PurchaseRecord {
 
 export interface PaymentRecord {
   id: string;
-  invoiceId: string;
+  invoiceId: string | null;
+  customerId?: string | null;
+  invoiceItemId?: string | null;
   recordedById: string | null;
   amount: string;
   method: PaymentMethodValue;
@@ -132,6 +134,7 @@ export interface ApplyPurchasePaymentInput {
 
 export interface CreatePaymentInput {
   invoiceId: string;
+  invoiceItemId?: string | null;
   recordedById: string | null;
   amount: string;
   method: PaymentMethodValue;
@@ -284,7 +287,9 @@ function mapInvoiceRow(row: {
   items: RawPurchaseItem[];
   payments: Array<{
     id: string;
-    invoiceId: string;
+    invoiceId: string | null;
+    customerId?: string | null;
+    invoiceItemId?: string | null;
     recordedById: string | null;
     amount: string;
     method: PaymentMethodValue;
@@ -414,6 +419,7 @@ const defaultBillingRepo: CustomerBillingRepo = {
       : Math.min(remainingCents, Math.max(0, toCents(data.amount)));
 
     if (deltaCents > 0) {
+      const deltaStr = (deltaCents / 100).toFixed(2);
       const nextPaidStr = ((currentPaidCents + deltaCents) / 100).toFixed(2);
       await db.orm.public.InvoiceItem.where({ id: purchaseId }).update({
         paidAmount: nextPaidStr,
@@ -422,7 +428,6 @@ const defaultBillingRepo: CustomerBillingRepo = {
       if (existing.invoiceId) {
         const inv = await this.findInvoice(customerId, existing.invoiceId);
         if (inv && inv.status !== "cancelled") {
-          const deltaStr = (deltaCents / 100).toFixed(2);
           const nextState = computeInvoicePaymentState(inv.total, [
             ...inv.payments,
             { amount: deltaStr },
@@ -431,6 +436,7 @@ const defaultBillingRepo: CustomerBillingRepo = {
             customerId,
             {
               invoiceId: existing.invoiceId,
+              invoiceItemId: purchaseId,
               recordedById: data.recordedById,
               amount: deltaStr,
               method: data.method,
@@ -440,6 +446,17 @@ const defaultBillingRepo: CustomerBillingRepo = {
             nextState.status,
           );
         }
+      } else {
+        await db.orm.public.Payment.create({
+          customerId,
+          invoiceId: null,
+          invoiceItemId: purchaseId,
+          recordedById: data.recordedById,
+          amount: deltaStr,
+          method: data.method,
+          reference: data.reference,
+          notes: data.notes ?? `Abono compra: ${existing.description}`,
+        });
       }
     }
 
@@ -448,6 +465,9 @@ const defaultBillingRepo: CustomerBillingRepo = {
 
   async deletePurchase(purchaseId) {
     const { db } = await import("../prisma/db");
+    await db.orm.public.Payment.where((p) =>
+      and(p.invoiceItemId.eq(purchaseId), p.invoiceId.isNull()),
+    ).delete();
     await db.orm.public.InvoiceItem.where({ id: purchaseId }).delete();
   },
 
@@ -494,18 +514,34 @@ const defaultBillingRepo: CustomerBillingRepo = {
       notes: data.notes,
     });
 
+    let linkedPrepaidCents = 0;
     for (let pos = 0; pos < data.itemIds.length; pos += 1) {
-      await db.orm.public.InvoiceItem.where({ id: data.itemIds[pos]! }).update({
+      const itemId = data.itemIds[pos]!;
+      await db.orm.public.InvoiceItem.where({ id: itemId }).update({
         invoiceId: created.id,
         position: pos,
       });
+
+      const uninvoicedPayments = await db.orm.public.Payment.where((p) =>
+        and(p.invoiceItemId.eq(itemId), p.invoiceId.isNull()),
+      ).all();
+
+      for (const payment of uninvoicedPayments) {
+        linkedPrepaidCents += Math.max(0, toCents(payment.amount));
+        await db.orm.public.Payment.where({ id: payment.id }).update({
+          invoiceId: created.id,
+          customerId: data.customerId,
+        });
+      }
     }
 
-    if (toCents(data.prepaidAmount) > 0) {
+    const residualPrepaidCents = toCents(data.prepaidAmount) - linkedPrepaidCents;
+    if (residualPrepaidCents > 0) {
       await db.orm.public.Payment.create({
+        customerId: data.customerId,
         invoiceId: created.id,
         recordedById: data.createdById,
-        amount: data.prepaidAmount,
+        amount: (residualPrepaidCents / 100).toFixed(2),
         method: "other",
         reference: null,
         notes: "Abonos previos en compras",
@@ -522,7 +558,9 @@ const defaultBillingRepo: CustomerBillingRepo = {
   async recordPayment(customerId, payment, nextStatus) {
     const { db } = await import("../prisma/db");
     const createdPayment = await db.orm.public.Payment.create({
+      customerId,
       invoiceId: payment.invoiceId,
+      invoiceItemId: payment.invoiceItemId ?? null,
       recordedById: payment.recordedById,
       amount: payment.amount,
       method: payment.method,

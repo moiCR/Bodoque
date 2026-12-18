@@ -1,7 +1,9 @@
 pub mod billing;
 pub mod customers;
+pub mod dashboard;
 pub mod invoices;
 pub mod products;
+pub mod users;
 
 use std::fmt;
 use std::sync::{Arc, OnceLock, RwLock};

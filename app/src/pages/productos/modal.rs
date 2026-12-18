@@ -140,9 +140,8 @@ pub(super) fn render_modal(
     };
 
     let modal = Modal::new("productos-form-modal")
-        .open(true)
+        .open(!form.closing)
         .width(px(520.))
-        .max_height(px(620.))
         .title(if is_editing {
             "Editar producto"
         } else {

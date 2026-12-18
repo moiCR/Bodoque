@@ -7,16 +7,19 @@ import dev.moicr.bodoque.data.api.AuthApi
 import dev.moicr.bodoque.data.api.AuthUser
 import dev.moicr.bodoque.data.api.BillingApi
 import dev.moicr.bodoque.data.api.CustomersApi
+import dev.moicr.bodoque.data.api.DashboardApi
 import dev.moicr.bodoque.data.api.InvoicesApi
 import dev.moicr.bodoque.data.api.ProductsApi
 import dev.moicr.bodoque.data.auth.SessionStore
 import dev.moicr.bodoque.data.location.LocationHelper
 import dev.moicr.bodoque.data.pdf.PdfHelper
 import dev.moicr.bodoque.data.store.CustomerStore
+import dev.moicr.bodoque.data.store.DashboardStore
 import dev.moicr.bodoque.data.store.InvoiceStore
 import dev.moicr.bodoque.data.store.NotificationStore
 import dev.moicr.bodoque.data.store.NotificationType
 import dev.moicr.bodoque.data.store.ProductStore
+import dev.moicr.bodoque.data.store.UserStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,12 +41,15 @@ class AppContainer(application: Application) {
     val authApi = AuthApi(apiClient)
     val customersApi = CustomersApi(apiClient)
     val billingApi = BillingApi(apiClient)
+    val dashboardApi = DashboardApi(apiClient)
     val productsApi = ProductsApi(apiClient)
     val invoicesApi = InvoicesApi(apiClient)
 
     val customerStore = CustomerStore(customersApi, billingApi)
+    val dashboardStore = DashboardStore(dashboardApi)
     val productStore = ProductStore(productsApi)
     val invoiceStore = InvoiceStore(invoicesApi)
+    val userStore = UserStore(authApi)
     val notificationStore = NotificationStore()
     val pdfHelper = PdfHelper(application)
     val locationHelper = LocationHelper(application)
@@ -129,10 +135,18 @@ class AppContainer(application: Application) {
         )
     }
 
+    suspend fun updateAuthenticatedUser(user: AuthUser) {
+        sessionStore.updateUser(user)
+        val current = _authState.value as? AuthState.Authenticated ?: return
+        _authState.value = current.copy(user = user)
+    }
+
     private fun clearAllCaches() {
         customerStore.clear()
+        dashboardStore.clear()
         productStore.clear()
         invoiceStore.clear()
+        userStore.clear()
     }
 }
 

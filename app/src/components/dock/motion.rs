@@ -61,7 +61,6 @@ fn ease_out_back(t: f32) -> f32 {
     1.0 + c3 * (t - 1.0).powi(3) + c1 * (t - 1.0).powi(2)
 }
 
-/// Samples the multi-phase entrance choreography (ball pop -> horizontal squircle expand -> item fade-in).
 pub fn sample_entrance(elapsed_ms: f32, item_count: usize) -> DockEntranceFrame {
     let elapsed_ms = elapsed_ms.max(0.0);
     let finished = elapsed_ms >= TOTAL_ENTER_MS;
@@ -151,7 +150,6 @@ pub fn sample_entrance(elapsed_ms: f32, item_count: usize) -> DockEntranceFrame 
     }
 }
 
-/// Computes the shared active indicator pill rect with subtle horizontal liquid-stretch while travelling.
 pub fn indicator_rect(current_x: f32, target_x: f32) -> (f32, f32, f32, f32) {
     let delta = (target_x - current_x).abs();
     let stretch = (delta * 0.12).min(6.0);
@@ -161,6 +159,36 @@ pub fn indicator_rect(current_x: f32, target_x: f32) -> (f32, f32, f32, f32) {
     let width = ITEM_SIZE + stretch;
     let height = ITEM_SIZE - squeeze;
     (left, top, width, height)
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SettingsView {
+    #[default]
+    Menu,
+    Profile,
+    Users,
+    UserForm,
+}
+
+pub const ISLAND_RADIUS: f32 = 28.0;
+
+pub fn island_target_size(
+    open: bool,
+    view: SettingsView,
+    is_admin: bool,
+    viewport_height: f32,
+) -> (f32, f32, f32) {
+    if !open {
+        return (DOCK_EXPANDED_WIDTH, DOCK_HEIGHT, DOCK_EXPANDED_RADIUS);
+    }
+    let max_h = (viewport_height - 96.0).max(260.0);
+    let (w, h): (f32, f32) = match view {
+        SettingsView::Menu => (396.0, if is_admin { 368.0 } else { 316.0 }),
+        SettingsView::Profile => (444.0, 504.0),
+        SettingsView::Users => (504.0, 500.0),
+        SettingsView::UserForm => (454.0, 524.0),
+    };
+    (w, h.min(max_h), ISLAND_RADIUS)
 }
 
 #[cfg(test)]
@@ -218,5 +246,22 @@ mod tests {
         assert!(height < ITEM_SIZE);
         assert!(left < 10.0);
         assert!(top > 0.0);
+    }
+
+    #[test]
+    fn island_target_size_expands_and_clamps_height() {
+        let closed = island_target_size(false, SettingsView::Profile, true, 720.0);
+        assert_eq!(
+            closed,
+            (DOCK_EXPANDED_WIDTH, DOCK_HEIGHT, DOCK_EXPANDED_RADIUS)
+        );
+
+        let staff_menu = island_target_size(true, SettingsView::Menu, false, 720.0);
+        let admin_menu = island_target_size(true, SettingsView::Menu, true, 720.0);
+        assert!(admin_menu.1 > staff_menu.1);
+        assert_eq!(admin_menu.2, ISLAND_RADIUS);
+
+        let clamped = island_target_size(true, SettingsView::UserForm, true, 420.0);
+        assert_eq!(clamped.1, 324.0);
     }
 }

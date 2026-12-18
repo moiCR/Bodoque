@@ -18,7 +18,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'924a16b27ebf543b84f6ecb2f4e9a7bd914594baafaae0ef605fc3c33d20bf9b'>;
+  StorageHashBase<'516d71a40ccb0a554821701e400714e3c153ade0f984e50585b0142b83bab483'>;
 export type ExecutionHash =
   ExecutionHashBase<'a6624485d93c5f9c87a59f5e644c28f20dc5fd3470e9c02bf88eb3c7d0579a6c'>;
 export type ProfileHash =
@@ -370,8 +370,9 @@ export namespace Models {
     phone: FieldOutputTypes['public']['Customer']['phone'];
     updatedAt: FieldOutputTypes['public']['Customer']['updatedAt'];
     invoices: public_Invoice[];
+    payments: public_Payment[];
     purchases: public_InvoiceItem[];
-    readonly [RelationKeys]?: 'invoices' | 'purchases';
+    readonly [RelationKeys]?: 'invoices' | 'payments' | 'purchases';
   };
   export type public_Invoice = {
     createdAt: FieldOutputTypes['public']['Invoice']['createdAt'];
@@ -419,23 +420,28 @@ export namespace Models {
     variantLabel: FieldOutputTypes['public']['InvoiceItem']['variantLabel'];
     customer: public_Customer;
     invoice: public_Invoice | null;
+    payments: public_Payment[];
     product: public_Product | null;
-    readonly [RelationKeys]?: 'customer' | 'invoice' | 'product';
+    readonly [RelationKeys]?: 'customer' | 'invoice' | 'payments' | 'product';
   };
   export type public_Payment = {
     amount: FieldOutputTypes['public']['Payment']['amount'];
     createdAt: FieldOutputTypes['public']['Payment']['createdAt'];
+    customerId: FieldOutputTypes['public']['Payment']['customerId'];
     id: FieldOutputTypes['public']['Payment']['id'];
     invoiceId: FieldOutputTypes['public']['Payment']['invoiceId'];
+    invoiceItemId: FieldOutputTypes['public']['Payment']['invoiceItemId'];
     method: FieldOutputTypes['public']['Payment']['method'];
     notes: FieldOutputTypes['public']['Payment']['notes'];
     paidAt: FieldOutputTypes['public']['Payment']['paidAt'];
     recordedById: FieldOutputTypes['public']['Payment']['recordedById'];
     reference: FieldOutputTypes['public']['Payment']['reference'];
     updatedAt: FieldOutputTypes['public']['Payment']['updatedAt'];
-    invoice: public_Invoice;
+    customer: public_Customer | null;
+    invoice: public_Invoice | null;
+    invoiceItem: public_InvoiceItem | null;
     recordedBy: public_User | null;
-    readonly [RelationKeys]?: 'invoice' | 'recordedBy';
+    readonly [RelationKeys]?: 'customer' | 'invoice' | 'invoiceItem' | 'recordedBy';
   };
   export type public_Product = {
     code: FieldOutputTypes['public']['Product']['code'];
@@ -1105,6 +1111,12 @@ type ContractBase = Omit<
                   readonly typeParams: { readonly precision: 3 };
                   readonly many: false;
                 };
+                readonly customer_id: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
                 readonly id: {
                   readonly dataType: 'pg/uuid';
                   readonly codecId: 'pg/uuid@1';
@@ -1114,7 +1126,13 @@ type ContractBase = Omit<
                 readonly invoice_id: {
                   readonly dataType: 'pg/uuid';
                   readonly codecId: 'pg/uuid@1';
-                  readonly nullable: false;
+                  readonly nullable: true;
+                  readonly many: false;
+                };
+                readonly invoice_item_id: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: true;
                   readonly many: false;
                 };
                 readonly method: {
@@ -1165,9 +1183,21 @@ type ContractBase = Omit<
               uniques: readonly [];
               indexes: readonly [
                 {
+                  readonly name: 'payments_customer_id_idx_e16dfa6b';
+                  readonly prefix: 'payments_customer_id_idx';
+                  readonly columns: readonly ['customer_id'];
+                  readonly unique: false;
+                },
+                {
                   readonly name: 'payments_invoice_id_idx_a3b7555d';
                   readonly prefix: 'payments_invoice_id_idx';
                   readonly columns: readonly ['invoice_id'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'payments_invoice_item_id_idx_371a622f';
+                  readonly prefix: 'payments_invoice_item_id_idx';
+                  readonly columns: readonly ['invoice_item_id'];
                   readonly unique: false;
                 },
                 {
@@ -1188,11 +1218,35 @@ type ContractBase = Omit<
                   readonly source: {
                     readonly namespaceId: 'public' & NamespaceId;
                     readonly tableName: 'payments';
+                    readonly columns: readonly ['customer_id'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'customers';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'payments';
                     readonly columns: readonly ['invoice_id'];
                   };
                   readonly target: {
                     readonly namespaceId: 'public' & NamespaceId;
                     readonly tableName: 'invoices';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'payments';
+                    readonly columns: readonly ['invoice_item_id'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'invoice_items';
                     readonly columns: readonly ['id'];
                   };
                 },
@@ -1587,6 +1641,17 @@ type ContractBase = Omit<
                   readonly targetFields: readonly ['customerId'];
                 };
               };
+              readonly payments: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'Payment';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['customerId'];
+                };
+              };
               readonly purchases: {
                 readonly to: {
                   readonly namespace: 'public' & NamespaceId;
@@ -1918,6 +1983,17 @@ type ContractBase = Omit<
                   readonly targetFields: readonly ['id'];
                 };
               };
+              readonly payments: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'Payment';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['invoiceItemId'];
+                };
+              };
               readonly product: {
                 readonly to: {
                   readonly namespace: 'public' & NamespaceId;
@@ -1974,12 +2050,20 @@ type ContractBase = Omit<
                   readonly typeParams: { readonly precision: 3 };
                 };
               };
+              readonly customerId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
               readonly id: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
               };
               readonly invoiceId: {
-                readonly nullable: false;
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly invoiceItemId: {
+                readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
               };
               readonly method: {
@@ -2016,15 +2100,39 @@ type ContractBase = Omit<
               };
             };
             readonly relations: {
+              readonly customer: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'Customer';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: true;
+                readonly on: {
+                  readonly localFields: readonly ['customerId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
               readonly invoice: {
                 readonly to: {
                   readonly namespace: 'public' & NamespaceId;
                   readonly model: 'Invoice';
                 };
                 readonly cardinality: 'N:1';
-                readonly nullable: false;
+                readonly nullable: true;
                 readonly on: {
                   readonly localFields: readonly ['invoiceId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+              readonly invoiceItem: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'InvoiceItem';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: true;
+                readonly on: {
+                  readonly localFields: readonly ['invoiceItemId'];
                   readonly targetFields: readonly ['id'];
                 };
               };
@@ -2044,8 +2152,10 @@ type ContractBase = Omit<
               readonly fields: {
                 readonly amount: { readonly column: 'amount' };
                 readonly createdAt: { readonly column: 'created_at' };
+                readonly customerId: { readonly column: 'customer_id' };
                 readonly id: { readonly column: 'id' };
                 readonly invoiceId: { readonly column: 'invoice_id' };
+                readonly invoiceItemId: { readonly column: 'invoice_item_id' };
                 readonly method: { readonly column: 'method' };
                 readonly notes: { readonly column: 'notes' };
                 readonly paidAt: { readonly column: 'paid_at' };

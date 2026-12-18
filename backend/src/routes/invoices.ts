@@ -389,18 +389,34 @@ const defaultGlobalInvoicesRepo: GlobalInvoicesRepo = {
         notes: invSpec.notes,
       });
 
+      let linkedPrepaidCents = 0;
       for (let pos = 0; pos < invSpec.itemIds.length; pos += 1) {
-        await db.orm.public.InvoiceItem.where({ id: invSpec.itemIds[pos]! }).update({
+        const itemId = invSpec.itemIds[pos]!;
+        await db.orm.public.InvoiceItem.where({ id: itemId }).update({
           invoiceId: created.id,
           position: pos,
         });
+
+        const uninvoicedPayments = await db.orm.public.Payment.where((p) =>
+          and(p.invoiceItemId.eq(itemId), p.invoiceId.isNull()),
+        ).all();
+
+        for (const payment of uninvoicedPayments) {
+          linkedPrepaidCents += Math.max(0, toCents(payment.amount));
+          await db.orm.public.Payment.where({ id: payment.id }).update({
+            invoiceId: created.id,
+            customerId: invSpec.customerId,
+          });
+        }
       }
 
-      if (toCents(invSpec.prepaidAmount) > 0) {
+      const residualPrepaidCents = toCents(invSpec.prepaidAmount) - linkedPrepaidCents;
+      if (residualPrepaidCents > 0) {
         await db.orm.public.Payment.create({
+          customerId: invSpec.customerId,
           invoiceId: created.id,
           recordedById: data.createdById,
-          amount: invSpec.prepaidAmount,
+          amount: (residualPrepaidCents / 100).toFixed(2),
           method: "other",
           reference: null,
           notes: "Abonos previos en compras",

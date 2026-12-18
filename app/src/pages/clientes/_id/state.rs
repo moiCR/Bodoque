@@ -7,9 +7,14 @@ use crate::api::customers::{
     Customer, SaveCustomerPayload, parse_optional_coords, parse_shipping_amount,
     set_customer_active, update_customer,
 };
-use crate::state::{CustomerManagerExt, NotificationExt as _, NotificationType};
+use crate::components::modal::{MODAL_EXIT_DURATION, next_modal_instance_id};
+use crate::state::{
+    CustomerManagerExt, DashboardManagerExt as _, NotificationExt as _, NotificationType,
+};
 
 pub(super) struct EditCustomerForm {
+    pub(super) instance_id: u64,
+    pub(super) closing: bool,
     pub(super) name_input: Entity<InputState>,
     pub(super) phone_input: Entity<InputState>,
     pub(super) email_input: Entity<InputState>,
@@ -84,6 +89,8 @@ impl super::CustomerDetailPage {
         focus_handle.focus(window, cx);
 
         self.form_open = Some(EditCustomerForm {
+            instance_id: next_modal_instance_id(),
+            closing: false,
             name_input,
             phone_input,
             email_input,
@@ -98,12 +105,42 @@ impl super::CustomerDetailPage {
         cx.notify();
     }
 
-    pub(super) fn close_form(&mut self, cx: &mut Context<Self>) {
-        if self.form_open.as_ref().is_some_and(|f| f.saving) {
+    pub(super) fn dismiss_form(&mut self, cx: &mut Context<Self>) {
+        let Some(form) = self.form_open.as_mut() else {
+            return;
+        };
+        if form.closing {
             return;
         }
-        self.form_open = None;
+        form.saving = false;
+        form.closing = true;
+        let target_id = form.instance_id;
         cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(MODAL_EXIT_DURATION).await;
+            let _ = this.update(cx, |page, cx| {
+                if page
+                    .form_open
+                    .as_ref()
+                    .is_some_and(|f| f.closing && f.instance_id == target_id)
+                {
+                    page.form_open = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn close_form(&mut self, cx: &mut Context<Self>) {
+        if self
+            .form_open
+            .as_ref()
+            .is_some_and(|f| f.saving || f.closing)
+        {
+            return;
+        }
+        self.dismiss_form(cx);
     }
 
     pub(super) fn submit_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -113,7 +150,7 @@ impl super::CustomerDetailPage {
         let Some(form) = self.form_open.as_ref() else {
             return;
         };
-        if form.saving {
+        if form.saving || form.closing {
             return;
         }
 
@@ -164,19 +201,20 @@ impl super::CustomerDetailPage {
 
         let api = cx.api();
         let manager = cx.customer_manager();
+        let dashboard_manager = cx.dashboard_manager();
         cx.spawn_in(window, async move |this, cx| {
             let result = update_customer(&api, &id, &payload).await;
             let _ = this.update_in(cx, |page, _window, cx| match result {
                 Ok(updated) => {
                     manager.update_customer(updated.clone());
+                    dashboard_manager.invalidate();
                     page.customer = Some(updated);
-                    page.form_open = None;
+                    page.dismiss_form(cx);
                     cx.send_notification(
                         NotificationType::Success,
                         "Cliente actualizado",
                         name.clone(),
                     );
-                    cx.notify();
                 }
                 Err(err) => {
                     if let Some(form) = page.form_open.as_mut() {
@@ -202,7 +240,11 @@ impl super::CustomerDetailPage {
         else {
             return;
         };
-        if self.form_open.as_ref().is_some_and(|f| f.saving) {
+        if self
+            .form_open
+            .as_ref()
+            .is_some_and(|f| f.saving || f.closing)
+        {
             return;
         }
         if let Some(form) = self.form_open.as_mut() {
@@ -212,10 +254,12 @@ impl super::CustomerDetailPage {
 
         let api = cx.api();
         let manager = cx.customer_manager();
+        let dashboard_manager = cx.dashboard_manager();
         cx.spawn_in(window, async move |this, cx| {
             let result = set_customer_active(&api, &id, next_active).await;
             let _ = this.update_in(cx, |page, _window, cx| match result {
                 Ok(updated) => {
+                    dashboard_manager.invalidate();
                     let title = if updated.is_active {
                         "Cliente reactivado"
                     } else {
@@ -224,9 +268,8 @@ impl super::CustomerDetailPage {
                     let cust_name = updated.name.clone();
                     manager.update_customer(updated.clone());
                     page.customer = Some(updated);
-                    page.form_open = None;
+                    page.dismiss_form(cx);
                     cx.send_notification(NotificationType::Success, title, cust_name);
-                    cx.notify();
                 }
                 Err(err) => {
                     if let Some(form) = page.form_open.as_mut() {

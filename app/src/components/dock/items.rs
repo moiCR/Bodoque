@@ -1,9 +1,10 @@
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::base::{Spring, Transition, spring, transition};
 use gpui_kit::{
-    AnyElement, BoxShadow, ElementId, Hsla, InteractiveElement, StatefulInteractiveElement as _,
-    point, px, svg, white,
+    AnyElement, BoxShadow, ClickEvent, ElementId, Hsla, InteractiveElement,
+    StatefulInteractiveElement as _, point, px, svg, white,
 };
 use gpui_pages::prelude::*;
 
@@ -209,7 +210,13 @@ pub(super) fn render_divider(frame: &DockEntranceFrame, colors: &DockColors) -> 
         .into_any_element()
 }
 
-pub(super) fn render_settings_group(frame: &DockEntranceFrame, colors: &DockColors) -> AnyElement {
+pub type SettingsClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+
+pub(super) fn render_settings_group(
+    frame: &DockEntranceFrame,
+    colors: &DockColors,
+    on_open_settings: SettingsClickHandler,
+) -> AnyElement {
     let settings_anim = frame.items[NAV_COUNT + 1];
     let item_hover_bg = colors.item_hover_bg;
 
@@ -226,7 +233,9 @@ pub(super) fn render_settings_group(frame: &DockEntranceFrame, colors: &DockColo
         .opacity(settings_anim.opacity)
         .hover(move |s| s.bg(item_hover_bg))
         .tooltip(|_, cx| action_tooltip("Ajustes", cx))
-        .on_click(|_, _, _| {})
+        .on_click(move |event, window, cx| {
+            on_open_settings(event, window, cx);
+        })
         .child(
             svg()
                 .path("icons/settings.svg")

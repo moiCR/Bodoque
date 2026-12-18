@@ -65,6 +65,7 @@ function createInMemoryBillingRepo(): CustomerBillingRepo {
   };
   const purchases: PurchaseRecord[] = [];
   const invoices: CustomerInvoiceRecord[] = [];
+  const payments: PaymentRecord[] = [];
   let seq = 1;
   let invNum = 100;
 
@@ -137,10 +138,10 @@ function createInMemoryBillingRepo(): CustomerBillingRepo {
         item.remainingAmount = enriched.remainingAmount;
         item.paymentStatus = enriched.paymentStatus;
 
+        const deltaStr = (deltaCents / 100).toFixed(2);
         if (item.invoiceId) {
           const inv = invoices.find((i) => i.customerId === customerId && i.id === item.invoiceId);
           if (inv && inv.status !== "cancelled") {
-            const deltaStr = (deltaCents / 100).toFixed(2);
             const nextState = computeInvoicePaymentState(inv.total, [
               ...inv.payments,
               { amount: deltaStr },
@@ -149,6 +150,7 @@ function createInMemoryBillingRepo(): CustomerBillingRepo {
               customerId,
               {
                 invoiceId: inv.id,
+                invoiceItemId: purchaseId,
                 recordedById: data.recordedById,
                 amount: deltaStr,
                 method: data.method,
@@ -158,11 +160,29 @@ function createInMemoryBillingRepo(): CustomerBillingRepo {
               nextState.status,
             );
           }
+        } else {
+          payments.push({
+            id: makeUuid(seq++),
+            invoiceId: null,
+            customerId,
+            invoiceItemId: purchaseId,
+            recordedById: data.recordedById,
+            amount: deltaStr,
+            method: data.method,
+            reference: data.reference,
+            paidAt: new Date(),
+            notes: data.notes ?? `Abono compra: ${item.description}`,
+          });
         }
       }
       return { ...item };
     },
     async deletePurchase(purchaseId) {
+      for (let i = payments.length - 1; i >= 0; i -= 1) {
+        if (payments[i]?.invoiceItemId === purchaseId && payments[i]?.invoiceId === null) {
+          payments.splice(i, 1);
+        }
+      }
       const idx = purchases.findIndex((p) => p.id === purchaseId);
       if (idx !== -1) purchases.splice(idx, 1);
     },
@@ -191,17 +211,33 @@ function createInMemoryBillingRepo(): CustomerBillingRepo {
       }
 
       const initialPayments: PaymentRecord[] = [];
-      if (toCents(data.prepaidAmount) > 0) {
-        initialPayments.push({
+      let linkedPrepaidCents = 0;
+      for (const itemId of data.itemIds) {
+        for (const p of payments) {
+          if (p.invoiceItemId === itemId && p.invoiceId === null) {
+            p.invoiceId = id;
+            p.customerId = data.customerId;
+            linkedPrepaidCents += Math.max(0, toCents(p.amount));
+            initialPayments.push(p);
+          }
+        }
+      }
+      const residualPrepaidCents = toCents(data.prepaidAmount) - linkedPrepaidCents;
+      if (residualPrepaidCents > 0) {
+        const fallback: PaymentRecord = {
           id: makeUuid(seq++),
           invoiceId: id,
+          customerId: data.customerId,
+          invoiceItemId: null,
           recordedById: data.createdById,
-          amount: data.prepaidAmount,
+          amount: (residualPrepaidCents / 100).toFixed(2),
           method: "other",
           reference: null,
           paidAt: new Date(),
           notes: "Abonos previos en compras",
-        });
+        };
+        payments.push(fallback);
+        initialPayments.push(fallback);
       }
       const payState = computeInvoicePaymentState(data.total, initialPayments);
 
@@ -244,6 +280,8 @@ function createInMemoryBillingRepo(): CustomerBillingRepo {
       const payment: PaymentRecord = {
         id: makeUuid(seq++),
         invoiceId: paymentInput.invoiceId,
+        customerId,
+        invoiceItemId: paymentInput.invoiceItemId ?? null,
         recordedById: paymentInput.recordedById,
         amount: paymentInput.amount,
         method: paymentInput.method,
@@ -251,6 +289,7 @@ function createInMemoryBillingRepo(): CustomerBillingRepo {
         paidAt: new Date(),
         notes: paymentInput.notes,
       };
+      payments.push(payment);
       invoice.payments.unshift(payment);
       const state = computeInvoicePaymentState(invoice.total, invoice.payments);
       invoice.paidAmount = state.paidAmount;
@@ -469,6 +508,9 @@ describe("customer-billing routes", () => {
     expect(invoice.paidAmount).toBe("3000.00");
     expect(invoice.remainingAmount).toBe("8500.00");
     expect(invoice.status).toBe("partial");
+    expect(invoice.payments).toHaveLength(1);
+    expect(invoice.payments[0]?.method).toBe("sinpe");
+    expect(invoice.payments[0]?.invoiceItemId).toBe(created.id);
 
     const fullRes = await app.request(`/${CUSTOMER_ID}/purchases/${created.id}/pay`, {
       method: "POST",

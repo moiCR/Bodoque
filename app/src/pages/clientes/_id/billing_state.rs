@@ -11,15 +11,23 @@ use crate::api::billing::{
 };
 use crate::api::customers::get_customer;
 use crate::api::products::list_products;
+use crate::components::modal::{MODAL_EXIT_DURATION, next_modal_instance_id};
+use crate::components::product_select::{
+    filter_products_by_code, format_product_selection_label,
+};
 use crate::state::{
-    CachedCustomerDetail, CustomerManagerExt, InvoiceManagerExt as _, NotificationExt as _,
-    NotificationType, ProductManagerExt,
+    CachedCustomerDetail, CustomerManagerExt, DashboardManagerExt as _, InvoiceManagerExt as _,
+    NotificationExt as _, NotificationType, ProductManagerExt,
 };
 
 use super::tabs::CustomerTab;
 
 pub(super) struct NewPurchaseForm {
+    pub(super) instance_id: u64,
+    pub(super) closing: bool,
     pub(super) selected_product_id: Option<String>,
+    pub(super) product_search_input: Entity<InputState>,
+    pub(super) suppress_search_change: bool,
     pub(super) dropdown_open: bool,
     pub(super) qty_input: Entity<InputState>,
     pub(super) date_input: Entity<InputState>,
@@ -29,6 +37,8 @@ pub(super) struct NewPurchaseForm {
 }
 
 pub(super) struct RecordPaymentForm {
+    pub(super) instance_id: u64,
+    pub(super) closing: bool,
     pub(super) invoice_id: String,
     pub(super) invoice_number: i32,
     pub(super) method: &'static str,
@@ -40,6 +50,8 @@ pub(super) struct RecordPaymentForm {
 }
 
 pub(super) struct PurchasePaymentForm {
+    pub(super) instance_id: u64,
+    pub(super) closing: bool,
     pub(super) purchase_id: String,
     pub(super) description: String,
     pub(super) line_total: String,
@@ -155,11 +167,73 @@ impl super::CustomerDetailPage {
 
     pub(super) fn open_purchase_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let today = today_iso_date();
+        let product_search_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Buscar por código o nombre..."));
         let qty_input = cx.new(|cx| InputState::new(window, cx).default_value("1"));
         let date_input = cx.new(|cx| InputState::new(window, cx).default_value(today));
         let note_input = cx.new(|cx| InputState::new(window, cx));
 
-        let mut subs = subscribe_focus_list(&[&qty_input, &date_input, &note_input], window, cx);
+        let mut subs = Vec::with_capacity(5);
+        let search_sub = cx.subscribe_in(
+            &product_search_input,
+            window,
+            |page, input, event: &InputEvent, window, cx| match event {
+                InputEvent::Focus => {
+                    if let Some(form) = page.purchase_form.as_mut() {
+                        form.dropdown_open = true;
+                        cx.notify();
+                    }
+                }
+                InputEvent::Change => {
+                    let current_text = input.read(cx).value().trim().to_string();
+                    let Some(form) = page.purchase_form.as_mut() else {
+                        return;
+                    };
+                    if form.suppress_search_change {
+                        form.suppress_search_change = false;
+                        return;
+                    }
+                    form.dropdown_open = true;
+                    if let Some(sel_id) = form.selected_product_id.as_deref() {
+                        let matches_selected = page
+                            .catalog_products
+                            .iter()
+                            .find(|p| p.id == sel_id)
+                            .is_some_and(|p| format_product_selection_label(p) == current_text);
+                        if !matches_selected {
+                            form.selected_product_id = None;
+                        }
+                    }
+                    cx.notify();
+                }
+                InputEvent::PressEnter { .. } => {
+                    let query = input.read(cx).value().to_string();
+                    if let Some(first_id) = filter_products_by_code(&page.catalog_products, &query)
+                        .first()
+                        .map(|p| p.id.clone())
+                    {
+                        page.select_catalog_product(first_id, window, cx);
+                    }
+                }
+                InputEvent::Blur => {}
+            },
+        );
+        subs.push(search_sub);
+
+        for field in [&qty_input, &date_input, &note_input] {
+            let sub = cx.subscribe_in(field, window, |page, _, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::Focus) {
+                    if let Some(form) = page.purchase_form.as_mut() {
+                        form.dropdown_open = false;
+                    }
+                    cx.notify();
+                } else if matches!(event, InputEvent::Blur) {
+                    cx.notify();
+                }
+            });
+            subs.push(sub);
+        }
+
         let qty_change_sub =
             cx.subscribe_in(&qty_input, window, |_, _, event: &InputEvent, _, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -167,10 +241,14 @@ impl super::CustomerDetailPage {
                 }
             });
         subs.push(qty_change_sub);
-        qty_input.read(cx).focus_handle(cx).focus(window, cx);
+        product_search_input.read(cx).focus_handle(cx).focus(window, cx);
 
         self.purchase_form = Some(NewPurchaseForm {
+            instance_id: next_modal_instance_id(),
+            closing: false,
             selected_product_id: None,
+            product_search_input,
+            suppress_search_change: false,
             dropdown_open: false,
             qty_input,
             date_input,
@@ -207,35 +285,111 @@ impl super::CustomerDetailPage {
         cx.notify();
     }
 
-    pub(super) fn toggle_product_dropdown(&mut self, cx: &mut Context<Self>) {
-        if let Some(form) = self.purchase_form.as_mut() {
-            if form.saving {
-                return;
-            }
-            form.dropdown_open = !form.dropdown_open;
-            cx.notify();
-        }
-    }
-
-    pub(super) fn select_catalog_product(
+    pub(super) fn toggle_product_dropdown(
         &mut self,
-        product_id: String,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(form) = self.purchase_form.as_mut() else {
             return;
         };
-        form.selected_product_id = Some(product_id);
-        form.dropdown_open = false;
+        if form.saving {
+            return;
+        }
+        form.dropdown_open = !form.dropdown_open;
+        let should_focus = form.dropdown_open;
+        let input = form.product_search_input.clone();
+        if should_focus {
+            input.read(cx).focus_handle(cx).focus(window, cx);
+        }
         cx.notify();
     }
 
-    pub(super) fn close_purchase_form(&mut self, cx: &mut Context<Self>) {
-        if self.purchase_form.as_ref().is_some_and(|f| f.saving) {
+    pub(super) fn select_catalog_product(
+        &mut self,
+        product_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let label = self
+            .catalog_products
+            .iter()
+            .find(|p| p.id == product_id)
+            .map(format_product_selection_label);
+        let Some(form) = self.purchase_form.as_mut() else {
+            return;
+        };
+        form.selected_product_id = Some(product_id);
+        form.dropdown_open = false;
+        let input = form.product_search_input.clone();
+        if let Some(label_text) = label {
+            form.suppress_search_change = true;
+            input.update(cx, |state, cx| {
+                state.set_value(label_text, window, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    pub(super) fn clear_product_selection(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(form) = self.purchase_form.as_mut() else {
+            return;
+        };
+        if form.saving {
             return;
         }
-        self.purchase_form = None;
+        form.selected_product_id = None;
+        form.dropdown_open = true;
+        form.suppress_search_change = true;
+        let input = form.product_search_input.clone();
+        input.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+        });
+        input.read(cx).focus_handle(cx).focus(window, cx);
         cx.notify();
+    }
+
+    pub(super) fn dismiss_purchase_form(&mut self, cx: &mut Context<Self>) {
+        let Some(form) = self.purchase_form.as_mut() else {
+            return;
+        };
+        if form.closing {
+            return;
+        }
+        form.saving = false;
+        form.closing = true;
+        form.dropdown_open = false;
+        let target_id = form.instance_id;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(MODAL_EXIT_DURATION).await;
+            let _ = this.update(cx, |page, cx| {
+                if page
+                    .purchase_form
+                    .as_ref()
+                    .is_some_and(|f| f.closing && f.instance_id == target_id)
+                {
+                    page.purchase_form = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn close_purchase_form(&mut self, cx: &mut Context<Self>) {
+        if self
+            .purchase_form
+            .as_ref()
+            .is_some_and(|f| f.saving || f.closing)
+        {
+            return;
+        }
+        self.dismiss_purchase_form(cx);
     }
 
     pub(super) fn submit_purchase(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -311,12 +465,14 @@ impl super::CustomerDetailPage {
 
         let api = cx.api();
         let invoice_manager = cx.invoice_manager();
+        let dashboard_manager = cx.dashboard_manager();
         cx.spawn_in(window, async move |this, cx| {
             let result = create_customer_purchase(&api, &customer_id, &payload).await;
             let _ = this.update_in(cx, |page, window, cx| match result {
                 Ok(_) => {
                     invoice_manager.invalidate();
-                    page.purchase_form = None;
+                    dashboard_manager.invalidate();
+                    page.dismiss_purchase_form(cx);
                     cx.send_notification(
                         NotificationType::Success,
                         "Compra agregada",
@@ -350,12 +506,14 @@ impl super::CustomerDetailPage {
         let pid = purchase_id.to_string();
         let api = cx.api();
         let invoice_manager = cx.invoice_manager();
+        let dashboard_manager = cx.dashboard_manager();
 
         cx.spawn_in(window, async move |this, cx| {
             let result = delete_customer_purchase(&api, &customer_id, &pid).await;
             let _ = this.update_in(cx, |page, window, cx| match result {
                 Ok(()) => {
                     invoice_manager.invalidate();
+                    dashboard_manager.invalidate();
                     cx.send_notification(
                         NotificationType::Success,
                         "Compra eliminada",
@@ -386,10 +544,12 @@ impl super::CustomerDetailPage {
         let pid = purchase_id.to_string();
 
         let api = cx.api();
+        let dashboard_manager = cx.dashboard_manager();
         cx.spawn_in(window, async move |this, cx| {
             let result = toggle_purchase_delivered(&api, &customer_id, &pid, next_delivered).await;
             let _ = this.update_in(cx, |page, window, cx| match result {
                 Ok(updated) => {
+                    dashboard_manager.invalidate();
                     let (title, desc) = if updated.is_delivered {
                         (
                             "Entrega confirmada",
@@ -434,11 +594,13 @@ impl super::CustomerDetailPage {
 
         let api = cx.api();
         let invoice_manager = cx.invoice_manager();
+        let dashboard_manager = cx.dashboard_manager();
         cx.spawn_in(window, async move |this, cx| {
             let result = pay_customer_purchase(&api, &customer_id, &pid, &payload).await;
             let _ = this.update_in(cx, |page, window, cx| match result {
                 Ok(updated) => {
                     invoice_manager.invalidate();
+                    dashboard_manager.invalidate();
                     cx.send_notification(
                         NotificationType::Success,
                         "Compra pagada",
@@ -474,6 +636,8 @@ impl super::CustomerDetailPage {
         amount_input.read(cx).focus_handle(cx).focus(window, cx);
 
         self.purchase_payment_form = Some(PurchasePaymentForm {
+            instance_id: next_modal_instance_id(),
+            closing: false,
             purchase_id,
             description,
             line_total,
@@ -499,12 +663,42 @@ impl super::CustomerDetailPage {
         }
     }
 
-    pub(super) fn close_purchase_payment_form(&mut self, cx: &mut Context<Self>) {
-        if self.purchase_payment_form.as_ref().is_some_and(|f| f.saving) {
+    pub(super) fn dismiss_purchase_payment_form(&mut self, cx: &mut Context<Self>) {
+        let Some(form) = self.purchase_payment_form.as_mut() else {
+            return;
+        };
+        if form.closing {
             return;
         }
-        self.purchase_payment_form = None;
+        form.saving = false;
+        form.closing = true;
+        let target_id = form.instance_id;
         cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(MODAL_EXIT_DURATION).await;
+            let _ = this.update(cx, |page, cx| {
+                if page
+                    .purchase_payment_form
+                    .as_ref()
+                    .is_some_and(|f| f.closing && f.instance_id == target_id)
+                {
+                    page.purchase_payment_form = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn close_purchase_payment_form(&mut self, cx: &mut Context<Self>) {
+        if self
+            .purchase_payment_form
+            .as_ref()
+            .is_some_and(|f| f.saving || f.closing)
+        {
+            return;
+        }
+        self.dismiss_purchase_payment_form(cx);
     }
 
     pub(super) fn submit_purchase_payment(
@@ -516,7 +710,7 @@ impl super::CustomerDetailPage {
         let Some(form) = self.purchase_payment_form.as_ref() else {
             return;
         };
-        if form.saving {
+        if form.saving || form.closing {
             return;
         }
 
@@ -555,12 +749,14 @@ impl super::CustomerDetailPage {
 
         let api = cx.api();
         let invoice_manager = cx.invoice_manager();
+        let dashboard_manager = cx.dashboard_manager();
         cx.spawn_in(window, async move |this, cx| {
             let result = pay_customer_purchase(&api, &customer_id, &purchase_id, &payload).await;
             let _ = this.update_in(cx, |page, window, cx| match result {
                 Ok(updated) => {
                     invoice_manager.invalidate();
-                    page.purchase_payment_form = None;
+                    dashboard_manager.invalidate();
+                    page.dismiss_purchase_payment_form(cx);
                     let (title, desc) = if updated.payment_status == "paid" {
                         (
                             "Compra pagada",
@@ -606,6 +802,8 @@ impl super::CustomerDetailPage {
         amount_input.read(cx).focus_handle(cx).focus(window, cx);
 
         self.payment_form = Some(RecordPaymentForm {
+            instance_id: next_modal_instance_id(),
+            closing: false,
             invoice_id,
             invoice_number,
             method: "sinpe",
@@ -625,12 +823,42 @@ impl super::CustomerDetailPage {
         }
     }
 
-    pub(super) fn close_payment_form(&mut self, cx: &mut Context<Self>) {
-        if self.payment_form.as_ref().is_some_and(|f| f.saving) {
+    pub(super) fn dismiss_payment_form(&mut self, cx: &mut Context<Self>) {
+        let Some(form) = self.payment_form.as_mut() else {
+            return;
+        };
+        if form.closing {
             return;
         }
-        self.payment_form = None;
+        form.saving = false;
+        form.closing = true;
+        let target_id = form.instance_id;
         cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(MODAL_EXIT_DURATION).await;
+            let _ = this.update(cx, |page, cx| {
+                if page
+                    .payment_form
+                    .as_ref()
+                    .is_some_and(|f| f.closing && f.instance_id == target_id)
+                {
+                    page.payment_form = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn close_payment_form(&mut self, cx: &mut Context<Self>) {
+        if self
+            .payment_form
+            .as_ref()
+            .is_some_and(|f| f.saving || f.closing)
+        {
+            return;
+        }
+        self.dismiss_payment_form(cx);
     }
 
     pub(super) fn submit_payment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -638,7 +866,7 @@ impl super::CustomerDetailPage {
         let Some(form) = self.payment_form.as_ref() else {
             return;
         };
-        if form.saving {
+        if form.saving || form.closing {
             return;
         }
 
@@ -676,12 +904,14 @@ impl super::CustomerDetailPage {
 
         let api = cx.api();
         let invoice_manager = cx.invoice_manager();
+        let dashboard_manager = cx.dashboard_manager();
         cx.spawn_in(window, async move |this, cx| {
             let result = record_invoice_payment(&api, &customer_id, &invoice_id, &payload).await;
             let _ = this.update_in(cx, |page, window, cx| match result {
                 Ok(inv) => {
                     invoice_manager.update_invoice(&inv);
-                    page.payment_form = None;
+                    dashboard_manager.invalidate();
+                    page.dismiss_payment_form(cx);
                     cx.send_notification(
                         NotificationType::Success,
                         "Abono registrado",

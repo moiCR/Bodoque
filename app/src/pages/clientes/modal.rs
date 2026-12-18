@@ -72,9 +72,8 @@ pub(super) fn render_modal(
     let entity_cancel = entity.clone();
 
     let modal = Modal::new("clientes-create-modal")
-        .open(true)
+        .open(!form.closing)
         .width(px(520.))
-        .max_height(px(620.))
         .title("Nuevo cliente")
         .icon("icons/user.svg")
         .on_close(move |_window, cx| {

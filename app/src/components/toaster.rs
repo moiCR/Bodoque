@@ -3,7 +3,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnimationExt as _, AnyElement, App, ElementId, InteractiveElement, IntoElement as _,
     MouseButton, ParentElement as _, SpringAnimation, SpringConfig,
-    StatefulInteractiveElement as _, Styled as _, div, linear_color_stop, linear_gradient, px, svg,
+    StatefulInteractiveElement as _, Styled as _, deferred, div, linear_color_stop,
+    linear_gradient, px, svg,
 };
 
 use super::card::card_colors;
@@ -153,5 +154,12 @@ pub fn render_toaster(items: &[ToastNotification], cx: &App) -> Option<AnyElemen
         stack = stack.child(card);
     }
 
-    Some(stack.into_any_element())
+    Some(
+        div()
+            .absolute()
+            .inset_0()
+            .size_full()
+            .child(deferred(stack).with_priority(2))
+            .into_any_element(),
+    )
 }

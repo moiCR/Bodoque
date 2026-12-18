@@ -5,7 +5,7 @@ use gpui_kit::{linear_color_stop, linear_gradient, px};
 use gpui_pages::prelude::*;
 
 use crate::auth::AuthExt;
-use crate::components::dock::render_dock;
+use crate::components::dock::{DockSettingsState, render_dock_overlay};
 use crate::components::titlebar::AppTitlebar;
 use crate::components::toaster::render_toaster;
 use crate::state::NotificationExt as _;
@@ -15,6 +15,7 @@ pub(crate) struct RootLayout {
     was_authed: bool,
     dock_epoch: u64,
     dock_entered_at: Option<Instant>,
+    pub(crate) dock_settings: DockSettingsState,
     _notifications_subscription: Option<gpui::Subscription>,
 }
 
@@ -28,6 +29,7 @@ impl PageLayout for RootLayout {
             was_authed: false,
             dock_epoch: 0,
             dock_entered_at: None,
+            dock_settings: DockSettingsState::default(),
             _notifications_subscription,
         }
     }
@@ -42,9 +44,11 @@ impl PageLayout for RootLayout {
             self.was_authed = true;
             self.dock_epoch = self.dock_epoch.wrapping_add(1);
             self.dock_entered_at = Some(cx.background_executor().now());
+            self.dock_settings.reset();
         } else if !authed && self.was_authed {
             self.was_authed = false;
             self.dock_entered_at = None;
+            self.dock_settings.reset();
         }
 
         let (title, current_path) = router(window, cx)
@@ -64,12 +68,13 @@ impl PageLayout for RootLayout {
         let title_bar = AppTitlebar::new(title);
 
         let body = if authed {
-            let dock = render_dock(
+            let (scrim, dock) = render_dock_overlay(
                 &current_path,
                 self.dock_epoch,
                 self.dock_entered_at,
+                &self.dock_settings,
                 window,
-                &mut *cx,
+                cx,
             );
             div()
                 .flex_1()
@@ -89,6 +94,7 @@ impl PageLayout for RootLayout {
                             linear_color_stop(bg.opacity(0.88), 1.0),
                         )),
                 )
+                .children(scrim)
                 .child(
                     div()
                         .absolute()

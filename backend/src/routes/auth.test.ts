@@ -6,6 +6,7 @@ import {
   type AuthRepo,
   type CreateUserInput,
   type StoredUser,
+  type UpdateUserInput,
 } from "./auth";
 
 const TEST_JWT_SECRET = "test-jwt-secret-at-least-32-bytes-long";
@@ -26,11 +27,25 @@ function createInMemoryAuthRepo(initialUsers: StoredUser[] = []): AuthRepo {
     async findById(id: string) {
       return users.find((u) => u.id === id) ?? null;
     },
+    async findStoredById(id: string) {
+      return users.find((u) => u.id === id) ?? null;
+    },
     async findConflict(email: string, username: string) {
       const lower = email.toLowerCase();
       return users.some(
         (u) => u.email.toLowerCase() === lower || u.username === username,
       );
+    },
+    async findConflictExcluding(email: string, username: string, excludeUserId: string) {
+      const lower = email.toLowerCase();
+      return users.some(
+        (u) =>
+          u.id !== excludeUserId &&
+          (u.email.toLowerCase() === lower || u.username === username),
+      );
+    },
+    async listUsers() {
+      return users.map(({ passwordHash: _, ...rest }) => rest);
     },
     async createUser(data: CreateUserInput) {
       const created: StoredUser = {
@@ -45,6 +60,19 @@ function createInMemoryAuthRepo(initialUsers: StoredUser[] = []): AuthRepo {
       };
       users.push(created);
       return created;
+    },
+    async updateUser(id: string, data: UpdateUserInput) {
+      const user = users.find((u) => u.id === id);
+      if (!user) return null;
+      if (data.email !== undefined) user.email = data.email.toLowerCase();
+      if (data.username !== undefined) user.username = data.username;
+      if (data.name !== undefined) user.name = data.name;
+      if (data.lastname !== undefined) user.lastname = data.lastname;
+      if (data.passwordHash !== undefined) user.passwordHash = data.passwordHash;
+      if (data.role !== undefined) user.role = data.role;
+      if (data.isActive !== undefined) user.isActive = data.isActive;
+      const { passwordHash: _, ...rest } = user;
+      return rest;
     },
   };
 }
@@ -332,5 +360,194 @@ describe("auth routes", () => {
       }),
     });
     expect(forbiddenRes.status).toBe(403);
+  });
+
+  test("PATCH /me updates profile, validates conflicts and current password", async () => {
+    const passwordHash = await hashPassword("old-password-123");
+    const repo = createInMemoryAuthRepo([
+      {
+        id: "01940000-0000-7000-8000-000000000010",
+        email: "me@bodoque.com",
+        username: "adminyo",
+        passwordHash,
+        name: "Moisés",
+        lastname: "M",
+        role: "admin",
+        isActive: true,
+      },
+      {
+        id: "01940000-0000-7000-8000-000000000011",
+        email: "other@bodoque.com",
+        username: "other",
+        passwordHash,
+        name: "Otro",
+        lastname: null,
+        role: "staff",
+        isActive: true,
+      },
+    ]);
+    const app = createAuthRoutes({ repo, jwtSecret: TEST_JWT_SECRET });
+    const token = await signAuthToken(
+      {
+        id: "01940000-0000-7000-8000-000000000010",
+        username: "adminyo",
+        email: "me@bodoque.com",
+        role: "admin",
+      },
+      { secret: TEST_JWT_SECRET },
+    );
+
+    const conflictRes = await app.request("/me", {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ email: "other@bodoque.com", username: "adminyo" }),
+    });
+    expect(conflictRes.status).toBe(409);
+
+    const wrongPwRes = await app.request("/me", {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        email: "me@bodoque.com",
+        username: "adminyo",
+        currentPassword: "wrong-password",
+        newPassword: "new-password-456",
+      }),
+    });
+    expect(wrongPwRes.status).toBe(400);
+
+    const okRes = await app.request("/me", {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        email: "moises@bodoque.com",
+        username: "moises",
+        name: "Moisés",
+        lastname: "Marenco",
+        currentPassword: "old-password-123",
+        newPassword: "new-password-456",
+      }),
+    });
+    expect(okRes.status).toBe(200);
+    const okBody = (await okRes.json()) as {
+      user: { username: string; email: string; lastname: string | null };
+    };
+    expect(okBody.user.username).toBe("moises");
+    expect(okBody.user.email).toBe("moises@bodoque.com");
+    expect(okBody.user.lastname).toBe("Marenco");
+
+    const loginRes = await app.request("/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ identifier: "moises", password: "new-password-456" }),
+    });
+    expect(loginRes.status).toBe(200);
+  });
+
+  test("GET /users and PATCH /users/:id enforce admin and self-protection", async () => {
+    const adminId = "01940000-0000-7000-8000-000000000020";
+    const staffId = "01940000-0000-7000-8000-000000000021";
+    const passwordHash = await hashPassword("secret-pass-123");
+    const repo = createInMemoryAuthRepo([
+      {
+        id: adminId,
+        email: "admin@bodoque.com",
+        username: "admin",
+        passwordHash,
+        name: "Admin",
+        lastname: null,
+        role: "admin",
+        isActive: true,
+      },
+      {
+        id: staffId,
+        email: "staff@bodoque.com",
+        username: "staff",
+        passwordHash,
+        name: "Staff",
+        lastname: null,
+        role: "staff",
+        isActive: true,
+      },
+    ]);
+    const app = createAuthRoutes({ repo, jwtSecret: TEST_JWT_SECRET });
+    const adminToken = await signAuthToken(
+      { id: adminId, username: "admin", email: "admin@bodoque.com", role: "admin" },
+      { secret: TEST_JWT_SECRET },
+    );
+    const staffToken = await signAuthToken(
+      { id: staffId, username: "staff", email: "staff@bodoque.com", role: "staff" },
+      { secret: TEST_JWT_SECRET },
+    );
+
+    expect((await app.request("/users")).status).toBe(401);
+    expect(
+      (await app.request("/users", { headers: { authorization: `Bearer ${staffToken}` } })).status,
+    ).toBe(403);
+
+    const listRes = await app.request("/users", {
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as {
+      users: Array<{ id: string; isActive: boolean; passwordHash?: string }>;
+    };
+    expect(listBody.users).toHaveLength(2);
+    expect(listBody.users[0]?.passwordHash).toBeUndefined();
+
+    const selfDeactivate = await app.request(`/users/${adminId}`, {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ isActive: false }),
+    });
+    expect(selfDeactivate.status).toBe(400);
+
+    const selfDemote = await app.request(`/users/${adminId}`, {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ role: "staff" }),
+    });
+    expect(selfDemote.status).toBe(400);
+
+    const staffPatch = await app.request(`/users/${staffId}`, {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${staffToken}`,
+      },
+      body: JSON.stringify({ name: "Hack" }),
+    });
+    expect(staffPatch.status).toBe(403);
+
+    const adminPatch = await app.request(`/users/${staffId}`, {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ name: "Elena", role: "admin", isActive: false }),
+    });
+    expect(adminPatch.status).toBe(200);
+    const patched = (await adminPatch.json()) as {
+      user: { name: string; role: string; isActive: boolean };
+    };
+    expect(patched.user.name).toBe("Elena");
+    expect(patched.user.role).toBe("admin");
+    expect(patched.user.isActive).toBe(false);
   });
 });

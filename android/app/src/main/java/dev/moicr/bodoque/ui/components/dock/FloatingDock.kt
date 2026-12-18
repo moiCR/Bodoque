@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -49,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -57,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.moicr.bodoque.R
 import dev.moicr.bodoque.ui.screens.customerdetail.CustomerTab
+import dev.moicr.bodoque.ui.screens.settings.SettingsView
 import dev.moicr.bodoque.ui.theme.BodoqueTheme
 
 enum class TopRoute(
@@ -90,9 +93,17 @@ fun FloatingDock(
     mode: DockMode,
     entranceKey: Any,
     modifier: Modifier = Modifier,
+    settingsOpen: Boolean = false,
+    settingsView: SettingsView = SettingsView.Menu,
+    isAdmin: Boolean = false,
+    onDismissSettings: () -> Unit = {},
+    settingsContent: @Composable () -> Unit = {},
 ) {
     val colors = BodoqueTheme.colors
     val haptic = LocalHapticFeedback.current
+    val config = LocalConfiguration.current
+    val maxWidthDp = (config.screenWidthDp - 24).coerceAtLeast(280)
+    val maxHeightDp = (config.screenHeightDp - 120).coerceAtLeast(320)
 
     var elapsedMs by remember(entranceKey) { mutableFloatStateOf(0f) }
     LaunchedEffect(entranceKey) {
@@ -108,99 +119,170 @@ fun FloatingDock(
     }
 
     val entrance = DockMotion.sampleEntrance(elapsedMs, DockMotion.ENTRANCE_SLOT_COUNT)
-    val settledTargetWidthDp = when (mode) {
-        is DockMode.App -> DockMotion.DOCK_EXPANDED_WIDTH_DP.dp
-        is DockMode.Customer -> DockMotion.CUSTOMER_DOCK_WIDTH_DP.dp
+    val settledTargetWidthDp = if (settingsOpen) {
+        when (settingsView) {
+            SettingsView.Menu -> 380
+            SettingsView.Profile -> 400
+            SettingsView.Users -> 420
+            SettingsView.UserForm -> 400
+        }.coerceAtMost(maxWidthDp).dp
+    } else {
+        when (mode) {
+            is DockMode.App -> DockMotion.DOCK_EXPANDED_WIDTH_DP.dp
+            is DockMode.Customer -> DockMotion.CUSTOMER_DOCK_WIDTH_DP.dp
+        }
     }
+    val settledTargetHeightDp = if (settingsOpen) {
+        when (settingsView) {
+            SettingsView.Menu -> if (isAdmin) 382 else 326
+            SettingsView.Profile -> 520
+            SettingsView.Users -> 470
+            SettingsView.UserForm -> 520
+        }.coerceAtMost(maxHeightDp).dp
+    } else {
+        DockMotion.DOCK_HEIGHT_DP.dp
+    }
+    val settledRadiusDp = if (settingsOpen) 28.dp else DockMotion.DOCK_EXPANDED_RADIUS_DP.dp
+
+    val morphSpring = spring<androidx.compose.ui.unit.Dp>(stiffness = 290f, dampingRatio = 0.80f)
     val morphedWidth by animateDpAsState(
         targetValue = settledTargetWidthDp,
-        animationSpec = spring(stiffness = 280f, dampingRatio = 0.78f),
+        animationSpec = morphSpring,
         label = "dock_mode_width",
+    )
+    val morphedHeight by animateDpAsState(
+        targetValue = settledTargetHeightDp,
+        animationSpec = morphSpring,
+        label = "dock_mode_height",
+    )
+    val morphedRadius by animateDpAsState(
+        targetValue = settledRadiusDp,
+        animationSpec = morphSpring,
+        label = "dock_mode_radius",
+    )
+    val scrimAlpha by animateFloatAsState(
+        targetValue = if (settingsOpen) 0.48f else 0f,
+        animationSpec = tween(220),
+        label = "dock_scrim_alpha",
     )
 
     val displayWidth = if (entrance.finished) morphedWidth else entrance.widthDp.dp
-    val dockShape = RoundedCornerShape(entrance.radiusDp.dp)
+    val displayHeight = if (entrance.finished) morphedHeight else entrance.heightDp.dp
+    val displayRadius = if (entrance.finished) morphedRadius else entrance.radiusDp.dp
+    val dockShape = RoundedCornerShape(displayRadius)
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(bottom = 14.dp),
-        contentAlignment = Alignment.BottomCenter,
-    ) {
+    Box(modifier = modifier.fillMaxSize()) {
+        if (scrimAlpha > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = scrimAlpha))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismissSettings,
+                    ),
+            )
+        }
+
         Box(
             modifier = Modifier
-                .graphicsLayer {
-                    translationY = entrance.dockOffsetYDp.dp.toPx()
-                    alpha = entrance.dockOpacity
-                }
-                .width(displayWidth)
-                .height(entrance.heightDp.dp)
-                .shadow(
-                    elevation = if (colors.isDark) 18.dp else 12.dp,
-                    shape = dockShape,
-                    clip = false,
-                )
-                .clip(dockShape),
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(bottom = 14.dp),
+            contentAlignment = Alignment.BottomCenter,
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
                     .graphicsLayer {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            renderEffect = android.graphics.RenderEffect.createBlurEffect(
-                                28f,
-                                28f,
-                                android.graphics.Shader.TileMode.CLAMP,
-                            ).asComposeRenderEffect()
-                        }
+                        translationY = entrance.dockOffsetYDp.dp.toPx()
+                        alpha = entrance.dockOpacity
                     }
-                    .background(colors.dockBackground),
-            )
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .border(1.dp, colors.dockBorder, dockShape),
-            )
-
-            if (entrance.dotOpacity > 0.01f) {
+                    .width(displayWidth)
+                    .height(displayHeight)
+                    .shadow(
+                        elevation = if (settingsOpen) 24.dp else if (colors.isDark) 18.dp else 12.dp,
+                        shape = dockShape,
+                        clip = false,
+                    )
+                    .clip(dockShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+            ) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(10.dp)
-                        .alpha(entrance.dotOpacity)
-                        .clip(CircleShape)
-                        .background(colors.accent),
-                )
-            }
-
-            if (entrance.widthDp > DockMotion.DOCK_BALL_SIZE_DP + 16f) {
-                AnimatedContent(
-                    targetState = mode is DockMode.Customer,
-                    transitionSpec = {
-                        (fadeIn(tween(180, delayMillis = 40)) + scaleIn(initialScale = 0.94f, animationSpec = tween(180)))
-                            .togetherWith(fadeOut(tween(130)))
-                    },
-                    label = "dock_mode_content",
-                    modifier = Modifier.fillMaxSize(),
-                ) { isCustomerMode ->
-                    if (!isCustomerMode) {
-                        val appMode = mode as? DockMode.App
-                        if (appMode != null) {
-                            AppDockContent(
-                                mode = appMode,
-                                entrance = entrance,
-                                onHaptic = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
-                            )
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                renderEffect = android.graphics.RenderEffect.createBlurEffect(
+                                    28f,
+                                    28f,
+                                    android.graphics.Shader.TileMode.CLAMP,
+                                ).asComposeRenderEffect()
+                            }
                         }
-                    } else {
-                        val custMode = mode as? DockMode.Customer
-                        if (custMode != null) {
-                            CustomerDockContent(
-                                mode = custMode,
-                                onHaptic = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
-                            )
+                        .background(
+                            if (settingsOpen) {
+                                colors.dockBackground.copy(alpha = if (colors.isDark) 0.96f else 0.97f)
+                            } else {
+                                colors.dockBackground
+                            },
+                        ),
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .border(1.dp, colors.dockBorder, dockShape),
+                )
+
+                if (entrance.dotOpacity > 0.01f) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(10.dp)
+                            .alpha(entrance.dotOpacity)
+                            .clip(CircleShape)
+                            .background(colors.accent),
+                    )
+                }
+
+                if (entrance.widthDp > DockMotion.DOCK_BALL_SIZE_DP + 16f) {
+                    AnimatedContent(
+                        targetState = if (settingsOpen) 2 else if (mode is DockMode.Customer) 1 else 0,
+                        transitionSpec = {
+                            (fadeIn(tween(190, delayMillis = 50)) + scaleIn(initialScale = 0.95f, animationSpec = tween(200)))
+                                .togetherWith(fadeOut(tween(120)))
+                        },
+                        label = "dock_mode_content",
+                        modifier = Modifier.fillMaxSize(),
+                    ) { slot ->
+                        when (slot) {
+                            2 -> settingsContent()
+                            1 -> {
+                                val custMode = mode as? DockMode.Customer
+                                if (custMode != null) {
+                                    CustomerDockContent(
+                                        mode = custMode,
+                                        onHaptic = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+                                    )
+                                }
+                            }
+                            else -> {
+                                val appMode = mode as? DockMode.App
+                                if (appMode != null) {
+                                    AppDockContent(
+                                        mode = appMode,
+                                        entrance = entrance,
+                                        onHaptic = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+                                    )
+                                }
+                            }
                         }
                     }
                 }

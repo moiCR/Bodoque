@@ -352,6 +352,21 @@
                   "namespace": "public"
                 }
               },
+              "payments": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "customerId"
+                  ]
+                },
+                "to": {
+                  "model": "Payment",
+                  "namespace": "public"
+                }
+              },
               "purchases": {
                 "cardinality": "1:N",
                 "on": {
@@ -882,6 +897,21 @@
                   "namespace": "public"
                 }
               },
+              "payments": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "invoiceItemId"
+                  ]
+                },
+                "to": {
+                  "model": "Payment",
+                  "namespace": "public"
+                }
+              },
               "product": {
                 "cardinality": "N:1",
                 "nullable": true,
@@ -983,6 +1013,13 @@
                   }
                 }
               },
+              "customerId": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
               "id": {
                 "nullable": false,
                 "type": {
@@ -991,7 +1028,14 @@
                 }
               },
               "invoiceId": {
-                "nullable": false,
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "invoiceItemId": {
+                "nullable": true,
                 "type": {
                   "codecId": "pg/uuid@1",
                   "kind": "scalar"
@@ -1053,9 +1097,25 @@
               }
             },
             "relations": {
+              "customer": {
+                "cardinality": "N:1",
+                "nullable": true,
+                "on": {
+                  "localFields": [
+                    "customerId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "Customer",
+                  "namespace": "public"
+                }
+              },
               "invoice": {
                 "cardinality": "N:1",
-                "nullable": false,
+                "nullable": true,
                 "on": {
                   "localFields": [
                     "invoiceId"
@@ -1066,6 +1126,22 @@
                 },
                 "to": {
                   "model": "Invoice",
+                  "namespace": "public"
+                }
+              },
+              "invoiceItem": {
+                "cardinality": "N:1",
+                "nullable": true,
+                "on": {
+                  "localFields": [
+                    "invoiceItemId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "InvoiceItem",
                   "namespace": "public"
                 }
               },
@@ -1094,11 +1170,17 @@
                 "createdAt": {
                   "column": "created_at"
                 },
+                "customerId": {
+                  "column": "customer_id"
+                },
                 "id": {
                   "column": "id"
                 },
                 "invoiceId": {
                   "column": "invoice_id"
+                },
+                "invoiceItemId": {
+                  "column": "invoice_item_id"
                 },
                 "method": {
                   "column": "method"
@@ -2175,6 +2257,11 @@
                     "precision": 3
                   }
                 },
+                "customer_id": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": true
+                },
                 "id": {
                   "codecId": "pg/uuid@1",
                   "dataType": "pg/uuid",
@@ -2183,7 +2270,12 @@
                 "invoice_id": {
                   "codecId": "pg/uuid@1",
                   "dataType": "pg/uuid",
-                  "nullable": false
+                  "nullable": true
+                },
+                "invoice_item_id": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": true
                 },
                 "method": {
                   "codecId": "pg/text@1",
@@ -2239,6 +2331,26 @@
               "foreignKeys": [
                 {
                   "index": {
+                    "name": "payments_customer_id_idx_e16dfa6b"
+                  },
+                  "onDelete": "cascade",
+                  "source": {
+                    "columns": [
+                      "customer_id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "payments"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "customers"
+                  }
+                },
+                {
+                  "index": {
                     "name": "payments_invoice_id_idx_a3b7555d"
                   },
                   "onDelete": "cascade",
@@ -2255,6 +2367,26 @@
                     ],
                     "namespaceId": "public",
                     "tableName": "invoices"
+                  }
+                },
+                {
+                  "index": {
+                    "name": "payments_invoice_item_id_idx_371a622f"
+                  },
+                  "onDelete": "setNull",
+                  "source": {
+                    "columns": [
+                      "invoice_item_id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "payments"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "invoice_items"
                   }
                 },
                 {
@@ -2281,10 +2413,26 @@
               "indexes": [
                 {
                   "columns": [
+                    "customer_id"
+                  ],
+                  "name": "payments_customer_id_idx_e16dfa6b",
+                  "prefix": "payments_customer_id_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
                     "invoice_id"
                   ],
                   "name": "payments_invoice_id_idx_a3b7555d",
                   "prefix": "payments_invoice_id_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
+                    "invoice_item_id"
+                  ],
+                  "name": "payments_invoice_item_id_idx_371a622f",
+                  "prefix": "payments_invoice_item_id_idx",
                   "unique": false
                 },
                 {
@@ -2548,7 +2696,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "924a16b27ebf543b84f6ecb2f4e9a7bd914594baafaae0ef605fc3c33d20bf9b"
+    "storageHash": "516d71a40ccb0a554821701e400714e3c153ade0f984e50585b0142b83bab483"
   },
   "execution": {
     "executionHash": "a6624485d93c5f9c87a59f5e644c28f20dc5fd3470e9c02bf88eb3c7d0579a6c",

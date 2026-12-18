@@ -1,14 +1,14 @@
+use std::rc::Rc;
+
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, StyledExt as _};
-use gpui_kit::{
-    AnyElement, InteractiveElement, StatefulInteractiveElement as _, black, px, svg, white,
-};
+use gpui_kit::{AnyElement, px, svg};
 use gpui_pages::prelude::*;
 
 use crate::api::customers::format_colones;
-use crate::components::field::{FIELD_RADIUS, integrated_field};
+use crate::components::field::{FIELD_HEIGHT, integrated_field};
 use crate::components::modal::Modal;
+use crate::components::product_select::{ProductSelectProps, render_product_search_select};
 
 use super::CustomerDetailPage;
 
@@ -36,15 +36,12 @@ pub(super) fn render_purchase_modal(
             theme.accent,
         )
     };
-    let hover_bg = if is_dark {
-        white().opacity(0.05)
-    } else {
-        black().opacity(0.03)
-    };
 
     let saving = form.saving;
+    let instance_id = form.instance_id;
     let selected_pid = form.selected_product_id.clone();
     let dropdown_open = form.dropdown_open;
+    let search_state = form.product_search_input.clone();
     let catalog = page.catalog_products.clone();
     let has_products = !catalog.is_empty();
     let catalog_loading = page.catalog_loading;
@@ -150,230 +147,37 @@ pub(super) fn render_purchase_modal(
             )
             .into_any_element()
     } else {
-        let trigger_border = if dropdown_open {
-            accent.opacity(0.75)
-        } else {
-            border.opacity(0.85)
-        };
-        let trigger_bg = if is_dark {
-            white().opacity(0.03)
-        } else {
-            black().opacity(0.02)
-        };
+        let toggle_entity = cx.entity().clone();
+        let clear_entity = cx.entity().clone();
+        let select_entity = cx.entity().clone();
 
-        let trigger_content = if let Some(ref prod) = selected_product {
-            let mut sub_parts = Vec::new();
-            if let Some(code) = prod.code.as_deref().filter(|s| !s.trim().is_empty()) {
-                sub_parts.push(code.to_string());
-            }
-            if let Some(var) = prod.variant_summary() {
-                sub_parts.push(var);
-            }
-            let sub_line = sub_parts.join(" · ");
-
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(px(8.))
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .flex()
-                        .flex_col()
-                        .gap(px(1.))
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_medium()
-                                .text_color(title_fg)
-                                .truncate()
-                                .child(prod.name.clone()),
-                        )
-                        .when(!sub_line.is_empty(), |el| {
-                            el.child(
-                                div()
-                                    .text_xs()
-                                    .text_color(muted_fg)
-                                    .truncate()
-                                    .child(sub_line),
-                            )
-                        }),
-                )
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(if is_dark { accent } else { primary })
-                        .child(format_colones(&prod.default_price)),
-                )
-                .into_any_element()
-        } else {
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_sm()
-                .text_color(muted_fg)
-                .child("Seleccionar producto...")
-                .into_any_element()
-        };
-
-        let mut options_list = div()
-            .id("purchase-product-options")
-            .w_full()
-            .max_h(px(210.))
-            .overflow_y_scrollbar()
-            .rounded(px(12.))
-            .bg(if is_dark {
-                white().opacity(0.03)
-            } else {
-                black().opacity(0.015)
-            })
-            .border_1()
-            .border_color(border.opacity(0.85))
-            .p(px(4.))
-            .flex()
-            .flex_col()
-            .gap(px(2.));
-
-        for (i, prod) in catalog.into_iter().enumerate() {
-            let is_sel = selected_pid.as_deref() == Some(prod.id.as_str());
-            let pid_click = prod.id.clone();
-
-            let mut sub_parts = Vec::new();
-            if let Some(code) = prod.code.as_deref().filter(|s| !s.trim().is_empty()) {
-                sub_parts.push(code.to_string());
-            }
-            if let Some(var) = prod.variant_summary() {
-                sub_parts.push(var);
-            }
-            let sub_line = sub_parts.join(" · ");
-
-            options_list = options_list.child(
-                div()
-                    .id(("purchase-product-opt", i))
-                    .w_full()
-                    .px(px(10.))
-                    .py(px(8.))
-                    .rounded(px(9.))
-                    .bg(if is_sel {
-                        primary.opacity(if is_dark { 0.28 } else { 0.12 })
-                    } else {
-                        gpui_kit::transparent_black()
-                    })
-                    .hover(move |s| s.bg(hover_bg))
-                    .cursor_pointer()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(8.))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.select_catalog_product(pid_click.clone(), cx);
-                    }))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .flex_1()
-                            .flex()
-                            .flex_col()
-                            .gap(px(1.))
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_medium()
-                                    .text_color(title_fg)
-                                    .truncate()
-                                    .child(prod.name),
-                            )
-                            .when(!sub_line.is_empty(), |el| {
-                                el.child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted_fg)
-                                        .truncate()
-                                        .child(sub_line),
-                                )
-                            }),
-                    )
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(title_fg)
-                                    .child(format_colones(&prod.default_price)),
-                            )
-                            .when(is_sel, |el| {
-                                el.child(
-                                    svg()
-                                        .path("icons/check.svg")
-                                        .size(px(13.))
-                                        .text_color(if is_dark { accent } else { primary }),
-                                )
-                            }),
-                    ),
-            );
-        }
-
-        let select_box = div()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .child(
-                div()
-                    .id("purchase-product-trigger")
-                    .w_full()
-                    .rounded(px(FIELD_RADIUS))
-                    .px(px(14.))
-                    .py(px(10.))
-                    .bg(trigger_bg)
-                    .border_1()
-                    .border_color(trigger_border)
-                    .hover(move |s| s.bg(hover_bg))
-                    .cursor_pointer()
-                    .flex()
-                    .flex_col()
-                    .gap(px(3.))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.toggle_product_dropdown(cx);
-                    }))
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_medium()
-                            .text_color(muted_fg)
-                            .child("Producto"),
-                    )
-                    .child(
-                        div()
-                            .w_full()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(10.))
-                            .child(trigger_content)
-                            .child(
-                                svg()
-                                    .path("icons/chevron-down.svg")
-                                    .size(px(14.))
-                                    .text_color(muted_fg),
-                            ),
-                    ),
-            )
-            .when(dropdown_open, |el| el.child(options_list));
+        let combo_overlay = render_product_search_select(
+            ProductSelectProps {
+                instance_id,
+                search_input: &search_state,
+                selected_product: selected_product.as_ref(),
+                products: &catalog,
+                open: dropdown_open,
+                disabled: saving,
+                on_toggle: Rc::new(move |window, cx| {
+                    toggle_entity.update(cx, |this, cx| {
+                        this.toggle_product_dropdown(window, cx);
+                    });
+                }),
+                on_clear: Rc::new(move |window, cx| {
+                    clear_entity.update(cx, |this, cx| {
+                        this.clear_product_selection(window, cx);
+                    });
+                }),
+                on_select: Rc::new(move |pid, window, cx| {
+                    select_entity.update(cx, |this, cx| {
+                        this.select_catalog_product(pid, window, cx);
+                    });
+                }),
+            },
+            window,
+            &mut *cx,
+        );
 
         let total_preview = selected_product.as_ref().map(|prod| {
             let unit = prod.default_price.trim().parse::<f64>().unwrap_or(0.0);
@@ -405,20 +209,28 @@ pub(super) fn render_purchase_modal(
         });
 
         div()
-            .flex()
-            .flex_col()
-            .gap(px(10.))
-            .child(select_box)
+            .relative()
+            .w_full()
+            .min_h(px(310.))
             .child(
                 div()
+                    .w_full()
                     .flex()
-                    .flex_row()
+                    .flex_col()
                     .gap(px(10.))
-                    .child(div().flex_1().min_w_0().child(qty_field))
-                    .child(div().flex_1().min_w_0().child(date_field)),
+                    .child(div().w_full().h(px(FIELD_HEIGHT)))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap(px(10.))
+                            .child(div().flex_1().min_w_0().child(qty_field))
+                            .child(div().flex_1().min_w_0().child(date_field)),
+                    )
+                    .child(note_field)
+                    .children(total_preview),
             )
-            .child(note_field)
-            .children(total_preview)
+            .child(combo_overlay)
             .into_any_element()
     };
 
@@ -504,9 +316,8 @@ pub(super) fn render_purchase_modal(
     };
 
     let modal = Modal::new("cliente-purchase-modal")
-        .open(true)
+        .open(!form.closing)
         .width(px(500.))
-        .max_height(px(620.))
         .title("Registrar compra")
         .icon("icons/package.svg")
         .on_close(move |_window, cx| {
@@ -622,9 +433,8 @@ pub(super) fn render_purchase_payment_modal(
     let entity_cancel = entity.clone();
 
     let modal = Modal::new("cliente-purchase-pay-modal")
-        .open(true)
+        .open(!form.closing)
         .width(px(460.))
-        .max_height(px(580.))
         .title(format!("Abonar — {desc}"))
         .icon("icons/file-text.svg")
         .on_close(move |_window, cx| {

@@ -110,9 +110,8 @@ pub(super) fn render_payment_modal(
     let entity_cancel = entity.clone();
 
     let modal = Modal::new("cliente-invoice-pay-modal")
-        .open(true)
+        .open(!form.closing)
         .width(px(460.))
-        .max_height(px(580.))
         .title(format!("Abono — Factura #{invoice_num}"))
         .icon("icons/file-text.svg")
         .on_close(move |_window, cx| {

@@ -9,6 +9,7 @@ pub mod api;
 pub mod assets;
 pub mod auth;
 pub mod components;
+pub mod home;
 pub mod state;
 pub mod ui;
 
@@ -92,13 +93,16 @@ fn main() {
                     if res.status().as_u16() == 401 {
                         cx.update(|cx| {
                             use crate::state::{
-                                CustomerManagerExt as _, InvoiceManagerExt as _,
-                                NotificationExt as _, NotificationType, ProductManagerExt as _,
+                                CustomerManagerExt as _, DashboardManagerExt as _,
+                                InvoiceManagerExt as _, NotificationExt as _, NotificationType,
+                                ProductManagerExt as _, UserManagerExt as _,
                             };
                             cx.logout();
                             cx.customer_manager().clear();
+                            cx.dashboard_manager().clear();
                             cx.invoice_manager().clear();
                             cx.product_manager().clear();
+                            cx.user_manager().clear();
                             cx.send_notification(
                                 NotificationType::Warning,
                                 "Sesión expirada",
