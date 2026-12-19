@@ -1,4 +1,5 @@
 import java.security.SecureRandom
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -107,6 +108,13 @@ val resolvedSecret = resolveConfigValue("APP_SECRET", envSecretProvider, android
 val resolvedApiBaseUrl = resolveConfigValue("API_BASE_URL", envApiUrlProvider, androidDotEnv, appDotEnv)
     ?: "http://10.0.2.2:3000"
 
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
+}
+
 val generateAppSecrets by tasks.registering(GenerateAppSecretsTask::class) {
     appSecretInput.set(resolvedSecret)
     apiBaseUrlInput.set(resolvedApiBaseUrl)
@@ -129,11 +137,24 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (keystorePropertiesFile.exists()) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                enable = false
             }
         }
     }
